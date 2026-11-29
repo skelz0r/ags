@@ -37,6 +37,9 @@ func (a *App) add(args []string) (result, error) {
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
+	if *approve && a.dispatched() {
+		return result{}, usageError("a session started from the inbox cannot approve: ags add without --approve, then the person approves from the inbox")
+	}
 	dir, err := a.expandPath(f.positional[0])
 	if err != nil {
 		return result{}, err
@@ -88,7 +91,7 @@ func (a *App) add(args []string) (result, error) {
 		}
 	}
 	approved := []string{}
-	if len(pending) > 0 && !*approve && !a.json && a.IsTTY {
+	if len(pending) > 0 && !*approve && !a.json && a.IsTTY && !a.dispatched() {
 		for _, j := range pending {
 			fmt.Fprintf(a.Stdout, "--- %s\n%s\n", j.Key(), j.ApprovalText)
 		}

@@ -545,6 +545,10 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 		t.Fatalf("the newer version asks again for its own approval, got %v", optionsOf(changed))
 	}
 
+	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
+	if res := w.CLI("approve", "proj/check", "--yes"); res.Exit == 0 {
+		t.Fatalf("a session started from the inbox must not approve without the fingerprint of its click, got %s", res.Stdout)
+	}
 	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", newer[:6]); res.Exit == 0 {
 		t.Fatalf("a prefix shorter than the one the item shows pins nothing and must be refused, got %s", res.Stdout)
 	}
@@ -634,5 +638,20 @@ func TestTheApprovalButtonsLeaveTheItemOnceItTurnsIntoAnotherProblem(t *testing.
 	failing := onlyPost(t, w.NavettePostsFor("ags:proj:check")[2:], "waiting")
 	if failing.Flags["--title"] != "proj/check: precheck fails" || !slices.Contains(failing.Args, "--no-options") {
 		t.Fatalf("the precheck item that follows the approval must withdraw its buttons, got %v", failing.Args)
+	}
+}
+
+func TestASessionStartedFromTheInboxCannotApproveThroughAddOrNew(t *testing.T) {
+	w := New(t)
+	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	if res := w.CLI("add", w.ProjectDir, "--name", "proj", "--approve"); res.Exit == 0 {
+		t.Fatalf("ags add --approve from an inbox session approves jobs nobody was shown, got %s", res.Stdout)
+	}
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	w.MustCLI("new", "proj/extra", "--schedule", "* * * * *", "--prompt", "Run this.")
+	pending := w.CLI("approve", "proj", "--json").Stdout
+	if !strings.Contains(pending, `"proj/check"`) || !strings.Contains(pending, `"proj/extra"`) {
+		t.Fatalf("jobs written by an inbox session wait for the person's approval, got %s", pending)
 	}
 }
