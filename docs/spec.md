@@ -443,7 +443,11 @@ usage.
   by the `pending` list of a previous call) refuses if the content
   changed since it was reviewed; the TUI always passes it. Each one may
   be a prefix of at least 12 characters, as the inbox's approval
-  option shows it.
+  option shows it. Under `NAVETTE_DISPATCHED` (a session navette
+  started for an inbox action) `--yes` without `--fingerprints` is
+  refused: such a session approves only the version of its click.
+  So is `ags add --approve` there, and `ags new` leaves the job it
+  writes unapproved instead of approving it.
 - `ags install`, `ags uninstall`: the service (LaunchAgent on macOS,
   systemd user unit on Linux, with the PATH of the installing shell)
   and skills linked into `~/.claude/skills`. The

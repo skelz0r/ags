@@ -153,6 +153,9 @@ func (a *App) approve(args []string) (result, error) {
 	if len(pending) == 0 {
 		return result{data: map[string]any{"approved": []string{}, "pending": views}, text: "nothing to approve"}, nil
 	}
+	if *reviewed == "" && a.dispatched() {
+		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
+	}
 	if *reviewed != "" {
 		var current []string
 		for _, v := range views {
@@ -183,7 +186,14 @@ func (a *App) approve(args []string) (result, error) {
 	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
 }
 
-const minFingerprintPrefix = 12
+const (
+	minFingerprintPrefix = 12
+	dispatchedSession    = "NAVETTE_DISPATCHED"
+)
+
+func (a *App) dispatched() bool {
+	return a.Getenv(dispatchedSession) != ""
+}
 
 func sameFingerprints(current, reviewed []string) bool {
 	if len(current) != len(reviewed) {
@@ -240,7 +250,7 @@ func (a *App) newJob(args []string) (result, error) {
 	}
 	job := p.Job(t.jobName)
 	text := fmt.Sprintf("added %s to %s", job.Key(), file)
-	if job.NeedsApproval() {
+	if job.NeedsApproval() && !a.dispatched() {
 		store, err := a.store()
 		if err != nil {
 			return result{}, err
