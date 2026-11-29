@@ -158,7 +158,7 @@ func (a *App) approve(args []string) (result, error) {
 		for _, v := range views {
 			current = append(current, v.Fingerprint)
 		}
-		if strings.Join(current, ",") != *reviewed {
+		if !sameFingerprints(current, strings.Split(*reviewed, ",")) {
 			return result{}, &Error{Code: CodeError, Message: "the jobs to approve changed since they were reviewed: review the diff again", exit: ExitError, data: map[string]any{"approved": []string{}, "pending": views}}
 		}
 	}
@@ -181,6 +181,20 @@ func (a *App) approve(args []string) (result, error) {
 	}
 	fmt.Fprintf(&b, "approved %s", strings.Join(approved, ", "))
 	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
+}
+
+const minFingerprintPrefix = 12
+
+func sameFingerprints(current, reviewed []string) bool {
+	if len(current) != len(reviewed) {
+		return false
+	}
+	for i, fingerprint := range current {
+		if len(reviewed[i]) < minFingerprintPrefix || !strings.HasPrefix(fingerprint, reviewed[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *App) newJob(args []string) (result, error) {

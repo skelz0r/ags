@@ -441,7 +441,9 @@ usage.
 - `ags approve <project[/job]> [--yes] [--fingerprints f1,f2]`: show
   the diff of unapproved jobs and approve them. `--fingerprints` (given
   by the `pending` list of a previous call) refuses if the content
-  changed since it was reviewed; the TUI always passes it.
+  changed since it was reviewed; the TUI always passes it. Each one may
+  be a prefix of at least 12 characters, as the inbox's approval
+  option shows it.
 - `ags install`, `ags uninstall`: the service (LaunchAgent on macOS,
   systemd user unit on Linux, with the PATH of the installing shell)
   and skills linked into `~/.claude/skills`. The
@@ -705,11 +707,13 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     text starts a fresh agent session in the project (navette's
     dispatch deliverer), and two `--option`s: « Approuver ce diff
     (<first 12 characters of the fingerprint>) », whose session runs
-    `ags approve <project>/<job> --yes --fingerprints <fingerprint>`
-    only when the fingerprint of the job still starts with the one of
-    the label, and « Itérer », whose session changes the prompt,
-    precheck or command from the free text, which brings the item back
-    with the new diff. The full fingerprint is in the description. A
+    `ags approve <project>/<job> --yes --fingerprints <that prefix>`,
+    so ags itself refuses it once the job changed, and « Itérer »,
+    whose session changes the prompt, precheck or command from the
+    free text, which brings the item back with the new diff. The
+    description names no fingerprint: a session takes it from the
+    label of the click, never from an item already showing a newer
+    version. A
     truncated diff offers « Itérer » only: what was not shown cannot be
     approved from the phone. A navette client that refuses `--target`
     gets the item again without target nor options, and so does a

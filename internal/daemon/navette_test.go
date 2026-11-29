@@ -504,13 +504,12 @@ func optionsOf(post NavettePost) []string {
 
 func pinnedFingerprint(t *testing.T, post NavettePost) string {
 	t.Helper()
-	desc := post.Flags["--description"]
-	start := strings.Index(desc, "(empreinte `")
-	if start < 0 {
-		t.Fatalf("expected the item to state the fingerprint it approves, got %q", desc)
+	label := optionsOf(post)[0]
+	start := strings.Index(label, "(")
+	if !strings.HasPrefix(label, "Approuver ce diff (") || !strings.HasSuffix(label, ")") {
+		t.Fatalf("expected the approval option to name its fingerprint, got %q", label)
 	}
-	rest := desc[start+len("(empreinte `"):]
-	return rest[:strings.Index(rest, "`")]
+	return label[start+1 : len(label)-1]
 }
 
 func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfItsProject(t *testing.T) {
@@ -528,7 +527,7 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 	}
 	fingerprint := pinnedFingerprint(t, post)
 	options := optionsOf(post)
-	if len(options) != 2 || options[0] != "Approuver ce diff ("+fingerprint[:12]+")" || options[1] != "Itérer" {
+	if len(options) != 2 || len(fingerprint) != 12 || options[1] != "Itérer" {
 		t.Fatalf("expected to approve exactly the version shown, or iterate on it, got %v", options)
 	}
 	if post.Bridge != "unset" || post.Pane != "unset" {
@@ -542,10 +541,13 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
 	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
 	newer := pinnedFingerprint(t, changed)
-	if newer == fingerprint || optionsOf(changed)[0] != "Approuver ce diff ("+newer[:12]+")" {
+	if newer == fingerprint {
 		t.Fatalf("the newer version asks again for its own approval, got %v", optionsOf(changed))
 	}
 
+	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", newer[:6]); res.Exit == 0 {
+		t.Fatalf("a prefix shorter than the one the item shows pins nothing and must be refused, got %s", res.Stdout)
+	}
 	w.MustCLI("approve", "proj/check", "--yes", "--fingerprints", newer)
 	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
 	if posts := w.NavettePostsFor("ags:proj:check"); posts[len(posts)-1].Flags["--status"] != "done" {
