@@ -264,9 +264,13 @@ func approvalActions(p *config.Project, j *config.Job, complete bool) (string, [
 	}
 	options := []string{iterateOption}
 	if complete {
-		options = append([]string{fmt.Sprintf("%s (%s)", approveOptionPrefix, j.Fingerprint[:min(pinnedFingerprint, len(j.Fingerprint))])}, options...)
+		options = append([]string{fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(j))}, options...)
 	}
 	return "dispatch:" + dir, options
+}
+
+func pinned(j *config.Job) string {
+	return j.Fingerprint[:min(pinnedFingerprint, len(j.Fingerprint))]
 }
 
 func dispatchable(dir string) bool {
@@ -303,8 +307,8 @@ func actionsHelp(j *config.Job, truncated bool) string {
 	if truncated {
 		return "Depuis l'inbox : le diff est tronqué, il s'approuve devant le Mac. " + iterate
 	}
-	return fmt.Sprintf("Depuis l'inbox : « %s » lance une session qui approuve exactement cette version (empreinte `%s`, `ags approve %s --yes --fingerprints <empreinte>`), refusée si le job a encore changé. %s",
-		approveOptionPrefix, j.Fingerprint, j.Key(), iterate)
+	return fmt.Sprintf("Depuis l'inbox : « %s » lance une session qui approuve la version dont l'empreinte commence par celle entre parenthèses, celle de ce diff : refusée si le job a encore changé. %s",
+		approveOptionPrefix, iterate)
 }
 
 func seriesCondition(p *config.Project, item notify.NavetteItem, pb problem.Problem, truncated bool, prev state.NavetteItem, sameEvent bool) navetteCondition {

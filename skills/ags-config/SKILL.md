@@ -115,14 +115,13 @@ The daemon posts a job waiting for approval as the navette item
 project with the framed action: read the item with `navette show
 <identifier>` first, the job key being `<project>/<job>`.
 
-- « Approuver ce diff (<prefix>) »: `ags approve <project>/<job>
-  --json` lists the pending version with its `fingerprint` (and exits
-  non-zero without `--yes`: it only lists). Only when
-  it starts with the prefix of the label, run `ags approve
-  <project>/<job> --yes --fingerprints <that fingerprint>`. Otherwise,
-  or when the approval is refused because the job changed, approve
-  nothing: the daemon has already posted the newer diff on the same
-  item, for the user to look at.
+- « Approuver ce diff (<prefix>) »: run exactly
+  `ags approve <project>/<job> --yes --fingerprints <prefix>`, with
+  the prefix of the label of the action you received, never one read
+  elsewhere (the item may already show a newer version). ags approves
+  only when the pending version's fingerprint starts with it. Refused
+  because the job changed: approve nothing else, the daemon has
+  already posted the newer diff on the same item.
 - « Itérer », or a free text: change the prompt, precheck or command
   of the job as the text says, following the steps above (shared or
   local file, `ags validate` until it passes) and the project's rules
