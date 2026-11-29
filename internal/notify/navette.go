@@ -25,7 +25,11 @@ type NavetteItem struct {
 	Title       string
 	Status      string
 	Description string
+	Target      string
+	Options     []string
 }
+
+const oldClient = "invalid option: --target"
 
 type Navette struct {
 	Getenv func(string) string
@@ -49,11 +53,28 @@ func (n Navette) Post(ctx context.Context, item NavetteItem) error {
 	if err != nil {
 		return err
 	}
+	err = n.post(ctx, program, item, true)
+	if err != nil && item.Target != "" && strings.Contains(err.Error(), oldClient) {
+		return n.post(ctx, program, item, false)
+	}
+	return err
+}
+
+func (n Navette) post(ctx context.Context, program string, item NavetteItem, routed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, navetteTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, "post",
+	args := []string{"post",
 		"--key", item.Key, "--type", NavetteType, "--title", item.Title,
-		"--status", item.Status, "--description", item.Description)
+		"--status", item.Status, "--description", item.Description}
+	if routed && item.Target != "" && len(item.Options) > 0 {
+		args = append(args, "--target", item.Target)
+		for _, option := range item.Options {
+			args = append(args, "--option", option)
+		}
+	} else if item.Status != "done" {
+		args = append(args, "--no-options")
+	}
+	cmd := exec.CommandContext(ctx, program, args...)
 	if info, err := os.Stat(item.Dir); err == nil && info.IsDir() {
 		cmd.Dir = item.Dir
 	}

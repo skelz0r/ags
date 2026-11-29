@@ -1,6 +1,6 @@
 ---
 name: ags-config
-description: Add or change scheduled agent jobs of ags (the personal scheduler of coding agents) from a request such as "audit the tests every other Monday" or "triage the dependency PRs on Fridays", by editing a project's .ags.yml or .ags.local.yml, then validating until it passes. Use when the user asks to schedule, reschedule, pause or reword a recurring agent job, or mentions .ags.yml.
+description: Add or change scheduled agent jobs of ags (the personal scheduler of coding agents) from a request such as "audit the tests every other Monday" or "triage the dependency PRs on Fridays", by editing a project's .ags.yml or .ags.local.yml, then validating until it passes. Use when the user asks to schedule, reschedule, pause or reword a recurring agent job, or mentions .ags.yml. Also when a navette action arrives on an inbox item whose key starts with ags: and asks to approve or iterate on a job ("Approuver ce diff (…)", "Itérer", a free text).
 ---
 
 # ags-config
@@ -106,3 +106,33 @@ Edit the jobs of a project registered with `ags`. The reference is
 
 Inside a scheduled run (`AGS_RUN_ID` set) `ags` refuses editing
 commands: do not try to work around it.
+
+## Acting on an inbox item of ags
+
+The daemon posts a job waiting for approval as the navette item
+`ags:<project>:<job>`, with « Approuver ce diff (<12 hex>) » and
+« Itérer ». A click or a free text starts a fresh session in the
+project with the framed action: read the item with `navette show
+<identifier>` first, the job key being `<project>/<job>`.
+
+- « Approuver ce diff (<prefix>) »: `ags approve <project>/<job>
+  --json` lists the pending version with its `fingerprint` (and exits
+  non-zero without `--yes`: it only lists). Only when
+  it starts with the prefix of the label, run `ags approve
+  <project>/<job> --yes --fingerprints <that fingerprint>`. Otherwise,
+  or when the approval is refused because the job changed, approve
+  nothing: the daemon has already posted the newer diff on the same
+  item, for the user to look at.
+- « Itérer », or a free text: change the prompt, precheck or command
+  of the job as the text says, following the steps above (shared or
+  local file, `ags validate` until it passes) and the project's rules
+  for committing that file. Never approve the new version yourself:
+  the daemon posts it on the same item with its diff, for the user to
+  approve. « Itérer » without a text: ask what to change with
+  `navette ask --key <key of the item>`.
+- Do not archive nor repost the item, whatever the framed action
+  says: the daemon closes it once approved and reposts it when the
+  job changes; a post from this session would move the item to it and
+  could archive the newer diff. Only a failure that leaves nothing for
+  the daemon to repost (an approval refused for another reason)
+  is said with `navette post --key <key> --status waiting` and why.

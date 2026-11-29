@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -488,5 +489,137 @@ func TestAFrenchInboxItemReachesNavetteUnderAUTF8LocaleWhenTheDaemonHasNone(t *t
 	post := onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
 	if !strings.Contains(strings.ToUpper(post.Locale), "UTF-8") {
 		t.Fatalf("launchd starts the daemon without a locale and navette then rejects accented text, expected a UTF-8 locale, got %q", post.Locale)
+	}
+}
+
+func optionsOf(post NavettePost) []string {
+	var options []string
+	for i, arg := range post.Args {
+		if arg == "--option" && i+1 < len(post.Args) {
+			options = append(options, post.Args[i+1])
+		}
+	}
+	return options
+}
+
+func pinnedFingerprint(t *testing.T, post NavettePost) string {
+	t.Helper()
+	desc := post.Flags["--description"]
+	start := strings.Index(desc, "(empreinte `")
+	if start < 0 {
+		t.Fatalf("expected the item to state the fingerprint it approves, got %q", desc)
+	}
+	rest := desc[start+len("(empreinte `"):]
+	return rest[:strings.Index(rest, "`")]
+}
+
+func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfItsProject(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	resolved, _ := filepath.EvalSymlinks(w.ProjectDir)
+	if target := post.Flags["--target"]; target != "dispatch:"+w.ProjectDir && target != "dispatch:"+resolved {
+		t.Fatalf("a click must start a session in the project of the job, got target %q", target)
+	}
+	fingerprint := pinnedFingerprint(t, post)
+	options := optionsOf(post)
+	if len(options) != 2 || options[0] != "Approuver ce diff ("+fingerprint[:12]+")" || options[1] != "Itérer" {
+		t.Fatalf("expected to approve exactly the version shown, or iterate on it, got %v", options)
+	}
+	if post.Bridge != "unset" || post.Pane != "unset" {
+		t.Fatalf("the item must not be tied to the pane the daemon was started from, got bridge %q pane %q", post.Bridge, post.Pane)
+	}
+
+	w.SharedFile(checkJob("* * * * *", "Check twice.", "true"))
+	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint); res.Exit == 0 {
+		t.Fatalf("approving the version shown once the job changed again must be refused, got %s", res.Stdout)
+	}
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
+	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
+	newer := pinnedFingerprint(t, changed)
+	if newer == fingerprint || optionsOf(changed)[0] != "Approuver ce diff ("+newer[:12]+")" {
+		t.Fatalf("the newer version asks again for its own approval, got %v", optionsOf(changed))
+	}
+
+	w.MustCLI("approve", "proj/check", "--yes", "--fingerprints", newer)
+	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
+	if posts := w.NavettePostsFor("ags:proj:check"); posts[len(posts)-1].Flags["--status"] != "done" {
+		t.Fatalf("the approval of the version shown closes the item, got %+v", posts[len(posts)-1].Flags)
+	}
+}
+
+func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(checkJob("* * * * *", strings.Repeat("Check every line again. ", 1200), "true"))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	if options := optionsOf(post); len(options) != 1 || options[0] != "Itérer" {
+		t.Fatalf("a diff cut short cannot be approved from the inbox, got %v", options)
+	}
+}
+
+func TestAnApprovalItemStillReachesANavetteClientWithoutTargets(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.NavetteWithoutTargets()
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+
+	refused := w.NavettePosts()[0]
+	if !refused.Failed || refused.Flags["--target"] == "" {
+		t.Fatalf("expected a first post with its actions, refused by the older navette, got %+v", refused)
+	}
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	if post.Flags["--target"] != "" || len(optionsOf(post)) != 0 {
+		t.Fatalf("an older navette refusing --target still gets the item, without actions, got %v", post.Args)
+	}
+}
+
+func TestAProjectTooDeepForADispatchedSessionStillGetsItsApprovalItem(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	deep := filepath.Join(w.Root, strings.Repeat("d", 100), strings.Repeat("e", 100))
+	w.Write(filepath.Join(deep, ".ags.yml"), checkJob("* * * * *", "Check.", "true"))
+	w.MustCLI("add", deep, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	if post.Flags["--target"] != "" || len(optionsOf(post)) != 0 {
+		t.Fatalf("navette refuses a dispatch directory past 180 characters, the item must go without actions, got %v", post.Args)
+	}
+}
+
+func TestTheApprovalButtonsLeaveTheItemOnceItTurnsIntoAnotherProblem(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(brokenPrecheck)
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 2, 0), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+
+	w.SharedFile(strings.Replace(brokenPrecheck, "prompt: Check.", "prompt: Check twice.", 1))
+	w.TickEvery(d, At(19, 10, 2, 30), At(19, 10, 3, 0), 30*time.Second)
+	if options := optionsOf(onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")); len(options) != 2 {
+		t.Fatalf("expected the changed job to offer its approval actions, got %v", options)
+	}
+
+	w.MustCLI("approve", "proj/check", "--yes")
+	w.TickEvery(d, At(19, 10, 3, 30), At(19, 10, 4, 30), 30*time.Second)
+	failing := onlyPost(t, w.NavettePostsFor("ags:proj:check")[2:], "waiting")
+	if failing.Flags["--title"] != "proj/check: precheck fails" || !slices.Contains(failing.Args, "--no-options") {
+		t.Fatalf("the precheck item that follows the approval must withdraw its buttons, got %v", failing.Args)
 	}
 }

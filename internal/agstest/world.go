@@ -390,10 +390,12 @@ func fakeNavette(root string) string {
   printf 'pane=%%s\0' "${HERDR_PANE_ID-unset}"
   printf 'locale=%%s\0' "${LC_ALL:-${LC_CTYPE:-${LANG-}}}"
   if [ -e %[1]s/navette.down ]; then printf 'failed=yes\0'; fi
+  case " $* " in *" --target "*) if [ -e %[1]s/navette.old ]; then printf 'failed=yes\0'; fi ;; esac
   printf '%%s\0' "$@"
   printf '\036'
 } >> %[1]s/navette.log
 if [ -e %[1]s/navette.down ]; then echo "navette: server unreachable" >&2; exit 1; fi
+case " $* " in *" --target "*) if [ -e %[1]s/navette.old ]; then echo "navette: invalid option: --target" >&2; exit 1; fi ;; esac
 echo "Item 1 (fake)"
 `, root)
 }
@@ -411,6 +413,11 @@ func (w *World) EnableNavette() {
 	w.Write(w.Paths.MachineConfig(), strings.Replace(strings.Replace(MachineConfig,
 		"channels: [desktop]", "channels: [desktop, navette]", 1),
 		"unapproved]", "unapproved, no_report]", 1))
+}
+
+func (w *World) NavetteWithoutTargets() {
+	w.T.Helper()
+	w.Write(filepath.Join(w.Root, "navette.old"), "")
 }
 
 func (w *World) NavetteDown(down bool) {

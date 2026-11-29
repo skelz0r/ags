@@ -3,9 +3,11 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/diff"
@@ -213,7 +215,9 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 			return navetteCondition{}, false
 		}
 		item.Title, item.Status = key+" needs approval", navetteWaiting
-		item.Description = approvalDescription(st, j)
+		var complete bool
+		item.Description, complete = approvalDescription(st, j)
+		item.Target, item.Options = approvalActions(p, j, complete)
 		return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint}, true
 	}
 	prev, posted := st.Navette[item.Key]
@@ -246,7 +250,30 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 	return navetteCondition{}, false
 }
 
-func approvalDescription(st *state.State, j *config.Job) string {
+const (
+	approveOptionPrefix = "Approuver ce diff"
+	iterateOption       = "Itérer"
+	pinnedFingerprint   = 12
+	dispatchDirMax      = 180
+)
+
+func approvalActions(p *config.Project, j *config.Job, complete bool) (string, []string) {
+	dir, err := filepath.Abs(p.Dir)
+	if err != nil || p.Dir == "" || !dispatchable(dir) {
+		return "", nil
+	}
+	options := []string{iterateOption}
+	if complete {
+		options = append([]string{fmt.Sprintf("%s (%s)", approveOptionPrefix, j.Fingerprint[:min(pinnedFingerprint, len(j.Fingerprint))])}, options...)
+	}
+	return "dispatch:" + dir, options
+}
+
+func dispatchable(dir string) bool {
+	return utf8.RuneCountInString(dir) <= dispatchDirMax && !strings.ContainsFunc(dir, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 	var b strings.Builder
 	approve := "`ags approve " + j.Key() + "`"
 	previous, seen := st.Approvals[j.Key()]
@@ -256,19 +283,28 @@ func approvalDescription(st *state.State, j *config.Job) string {
 		b.WriteString("Never approved, it does not run meanwhile: " + approve + " shows the diff and approves it.")
 	}
 	hunks := diff.Hunks(previous.Text, j.ApprovalText, approvalContext)
-	if hunks == "" {
-		return b.String()
-	}
 	truncated := len(hunks) > approvalDiffMax
 	if truncated {
 		hunks = hunks[:strings.LastIndex(hunks[:approvalDiffMax], "\n")+1]
 	}
-	fence := codeFence(hunks)
-	fmt.Fprintf(&b, "\n\n%sdiff\n%s%s", fence, hunks, fence)
+	if hunks != "" {
+		fence := codeFence(hunks)
+		fmt.Fprintf(&b, "\n\n%sdiff\n%s%s", fence, hunks, fence)
+	}
 	if truncated {
 		b.WriteString("\n\nDiff truncated: " + approve + " shows all of it.")
 	}
-	return b.String()
+	b.WriteString("\n\n" + actionsHelp(j, truncated))
+	return b.String(), !truncated
+}
+
+func actionsHelp(j *config.Job, truncated bool) string {
+	iterate := "« " + iterateOption + " » avec un texte libre lance une session dans le projet qui modifie le prompt, le precheck ou la commande du job ; cet item revient alors avec le nouveau diff, sans être archivé entre-temps."
+	if truncated {
+		return "Depuis l'inbox : le diff est tronqué, il s'approuve devant le Mac. " + iterate
+	}
+	return fmt.Sprintf("Depuis l'inbox : « %s » lance une session qui approuve exactement cette version (empreinte `%s`, `ags approve %s --yes --fingerprints <empreinte>`), refusée si le job a encore changé. %s",
+		approveOptionPrefix, j.Fingerprint, j.Key(), iterate)
 }
 
 func seriesCondition(p *config.Project, item notify.NavetteItem, pb problem.Problem, truncated bool, prev state.NavetteItem, sameEvent bool) navetteCondition {
