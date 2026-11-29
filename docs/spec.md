@@ -700,14 +700,32 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     as added lines the first time. The fence is longer than any
     backtick run of the diff; past 20,000 characters the diff is cut at
     a line boundary and a note points to `ags approve` for the rest.
+    It ends with what the inbox offers, in French: the item is posted
+    with `--target dispatch:<project directory>`, so a click or a free
+    text starts a fresh agent session in the project (navette's
+    dispatch deliverer), and two `--option`s: « Approuver ce diff
+    (<first 12 characters of the fingerprint>) », whose session runs
+    `ags approve <project>/<job> --yes --fingerprints <fingerprint>`
+    only when the fingerprint of the job still starts with the one of
+    the label, and « Itérer », whose session changes the prompt,
+    precheck or command from the free text, which brings the item back
+    with the new diff. The full fingerprint is in the description. A
+    truncated diff offers « Itérer » only: what was not shown cannot be
+    approved from the phone. A navette client that refuses `--target`
+    gets the item again without target nor options, and so does a
+    project whose directory navette cannot dispatch to (over 180
+    characters, or holding a control character). Every other post
+    but `done` carries `--no-options`, so the buttons leave an item
+    that turns into another problem.
   - Once the problem is gone (precheck passes, run succeeds, approved,
     reported, config fixed, job paused or removed) the item is posted
     `done`. A `failed` item closes as soon as a run succeeds or a
     precheck passes with nothing to do, and says which and when; one
     opened under an older rule for a single failure closes saying ags
     now waits for several failures in a row.
-  - Never `--option` nor `--notify`: the click would come back to a
-    pane, and the daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and
+  - Never `--notify`, and `--option` only on an `unapproved` item,
+    whose clicks go to a dispatched session rather than a pane: the
+    daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and
     `HERDR_PANE_ID` are removed from its environment. `navette` runs
     from the project directory, so the item gets the project's tag.
   - `navette` runs under a UTF-8 locale (`LC_ALL=en_US.UTF-8` when
