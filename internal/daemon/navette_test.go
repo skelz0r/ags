@@ -572,7 +572,7 @@ func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
 func TestAnApprovalItemStillReachesANavetteClientWithoutTargets(t *testing.T) {
 	w := New(t)
 	w.EnableNavette()
-	w.NavetteWithoutTargets()
+	w.NavetteWithoutTargets(true)
 	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
 	w.MustCLI("add", w.ProjectDir, "--name", "proj")
 	d := w.Daemon()
@@ -585,6 +585,17 @@ func TestAnApprovalItemStillReachesANavetteClientWithoutTargets(t *testing.T) {
 	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
 	if post.Flags["--target"] != "" || len(optionsOf(post)) != 0 {
 		t.Fatalf("an older navette refusing --target still gets the item, without actions, got %v", post.Args)
+	}
+
+	w.NavetteWithoutTargets(false)
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 30, 0), 30*time.Second)
+	if posts := w.NavettePostsFor("ags:proj:check"); len(posts) != 1 {
+		t.Fatalf("the item is not reposted at every tick meanwhile, got %d posts", len(posts))
+	}
+	w.TickEvery(d, At(19, 10, 30, 30), At(19, 11, 1, 0), 30*time.Second)
+	upgraded := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
+	if len(optionsOf(upgraded)) != 2 {
+		t.Fatalf("once navette takes --target, the item gets its actions within the hour, got %v", upgraded.Args)
 	}
 }
 

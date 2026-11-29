@@ -415,9 +415,14 @@ func (w *World) EnableNavette() {
 		"unapproved]", "unapproved, no_report]", 1))
 }
 
-func (w *World) NavetteWithoutTargets() {
+func (w *World) NavetteWithoutTargets(old bool) {
 	w.T.Helper()
-	w.Write(filepath.Join(w.Root, "navette.old"), "")
+	flag := filepath.Join(w.Root, "navette.old")
+	if old {
+		w.Write(flag, "")
+	} else {
+		os.Remove(flag)
+	}
 }
 
 func (w *World) NavetteDown(down bool) {
