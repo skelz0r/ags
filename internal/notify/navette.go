@@ -31,6 +31,8 @@ type NavetteItem struct {
 
 const oldClient = "invalid option: --target"
 
+var ErrPostedWithoutActions = errors.New("navette refuses --target: item posted without its actions")
+
 type Navette struct {
 	Getenv func(string) string
 }
@@ -55,7 +57,10 @@ func (n Navette) Post(ctx context.Context, item NavetteItem) error {
 	}
 	err = n.post(ctx, program, item, true)
 	if err != nil && item.Target != "" && strings.Contains(err.Error(), oldClient) {
-		return n.post(ctx, program, item, false)
+		if err := n.post(ctx, program, item, false); err != nil {
+			return err
+		}
+		return ErrPostedWithoutActions
 	}
 	return err
 }

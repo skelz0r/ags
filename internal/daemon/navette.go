@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -81,7 +82,12 @@ func (d *Daemon) reconcileNavette(now time.Time) {
 
 func (d *Daemon) sendNavette(posts []navettePost, now time.Time) {
 	for _, p := range posts {
-		if err := d.opts.Navette.Post(d.ctx, p.item); err != nil {
+		err := d.opts.Navette.Post(d.ctx, p.item)
+		if errors.Is(err, notify.ErrPostedWithoutActions) && p.record != nil {
+			d.logf("navette: %s posted without its actions, this navette is too old for --target", p.item.Key)
+			p.record.Description, err = "", nil
+		}
+		if err != nil {
 			d.mu.Lock()
 			d.navetteRetryAt = now.Add(NavetteRetryAfter)
 			first := !d.navetteFailing

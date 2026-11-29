@@ -716,7 +716,8 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     version. A
     truncated diff offers « Itérer » only: what was not shown cannot be
     approved from the phone. A navette client that refuses `--target`
-    gets the item again without target nor options, and so does a
+    gets the item again without target nor options, retried with them
+    every hour until navette takes them, and so does a
     project whose directory navette cannot dispatch to (over 180
     characters, or holding a control character). Every other post
     but `done` carries `--no-options`, so the buttons leave an item
