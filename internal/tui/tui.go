@@ -107,10 +107,19 @@ func (m *model) reload() {
 		m.fail(err)
 	}
 	m.projects = projects
+	selected := ""
+	if j := m.selectedJob(); j != nil {
+		selected = j.Key
+	}
 	m.jobs = nil
 	for _, p := range projects {
-		if p.Name == m.project {
-			m.jobs = p.Jobs
+		if m.allJobs() || p.Name == m.project {
+			m.jobs = append(m.jobs, p.Jobs...)
+		}
+	}
+	for i, j := range m.jobs {
+		if j.Key == selected {
+			m.cursor[screenJobs] = i
 		}
 	}
 	if m.screen == screenRuns {
@@ -122,6 +131,8 @@ func (m *model) reload() {
 	}
 	m.clamp()
 }
+
+func (m *model) allJobs() bool { return m.project == "" }
 
 func (m *model) fail(err error) {
 	m.message, m.isError = err.Error(), true
@@ -330,11 +341,10 @@ func (m *model) projectsKey(key string) tea.Cmd {
 	switch key {
 	case "enter", "right", "l":
 		if p != nil {
-			m.project = p.Name
-			m.cursor[screenJobs] = 0
-			m.push(screenJobs)
-			m.reload()
+			m.openProject(p.Name)
 		}
+	case "J":
+		m.openProject("")
 	case "a":
 		m.prompt = &prompt{fields: []string{"path of the project (~ allowed)"}, submit: func(v []string) tea.Cmd {
 			return m.run("added "+v[0], "add", v[0])
@@ -360,8 +370,15 @@ func (m *model) jobsKey(key string) tea.Cmd {
 			m.reload()
 		}
 	case "n":
+		fields := []string{"shared or local (s/l)", "job name", "schedule (cron)", "prompt"}
+		if m.allJobs() {
+			fields = append([]string{"project"}, fields...)
+		}
 		project := m.project
-		m.prompt = &prompt{fields: []string{"shared or local (s/l)", "job name", "schedule (cron)", "prompt"}, submit: func(v []string) tea.Cmd {
+		m.prompt = &prompt{fields: fields, submit: func(v []string) tea.Cmd {
+			if project == "" {
+				project, v = v[0], v[1:]
+			}
 			args := []string{"new", project + "/" + v[1], "--schedule", v[2], "--prompt", v[3]}
 			if strings.HasPrefix(strings.ToLower(v[0]), "l") {
 				args = append(args, "--local")
@@ -391,7 +408,12 @@ func (m *model) jobsKey(key string) tea.Cmd {
 			return m.runNow(j.Key)
 		}
 	case "A":
-		return m.review(m.project)
+		if !m.allJobs() {
+			return m.review(m.project)
+		}
+		if j != nil {
+			return m.review(j.Key)
+		}
 	}
 	return nil
 }
@@ -426,7 +448,7 @@ func (m *model) edit(j *cli.JobView) tea.Cmd {
 	}
 	parts := strings.Fields(editor)
 	cmd := exec.Command(parts[0], append(parts[1:], fmt.Sprintf("+%d", target.Line), target.File)...)
-	project := m.project
+	project := j.Project
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		if err != nil {
 			return doneMsg{err: err}
@@ -544,7 +566,7 @@ func (m *model) projectsView() string {
 		rows = append(rows, fmt.Sprintf("%-24s %-8s %-16s %s", trunc(p.Name, 24), jobs, next, lastFailure))
 	}
 	header := fmt.Sprintf("%-24s %-8s %-16s %s", "PROJECT", "JOBS", "NEXT RUN", "LAST FAILURE")
-	out := titleStyle.Render("Projects") + dimStyle.Render("  enter open, a add, d remove, R all runs, esc attention") + "\n" + m.table(header, rows, m.cursor[screenProjects])
+	out := titleStyle.Render("Projects") + dimStyle.Render("  enter open, J all jobs, a add, d remove, R all runs, esc attention") + "\n" + m.table(header, rows, m.cursor[screenProjects])
 	if p := m.selectedProject(); p != nil {
 		for _, e := range p.Errors {
 			out += errorStyle.Render(e.String()) + "\n"
@@ -554,6 +576,14 @@ func (m *model) projectsView() string {
 }
 
 func (m *model) jobsView() string {
+	format := "%-22s %-26s %-10s %-7s %-16s %-30s %s"
+	columns := func(j cli.JobView, cells ...any) string {
+		line := fmt.Sprintf(format, cells...)
+		if m.allJobs() {
+			line = fmt.Sprintf("%-20s ", trunc(j.Project, 20)) + line
+		}
+		return line
+	}
 	var rows []string
 	for _, j := range m.jobs {
 		last := "-"
@@ -571,19 +601,27 @@ func (m *model) jobsView() string {
 		if !j.Approved {
 			flags = append(flags, "unapproved")
 		}
-		rows = append(rows, fmt.Sprintf("%-22s %-26s %-10s %-7s %-16s %-30s %s", trunc(j.Name, 22), trunc(j.Description, 26), trunc(j.Command, 10), j.Origin, next, trunc(last, 30), strings.Join(flags, ",")))
+		rows = append(rows, columns(j, trunc(j.Name, 22), trunc(j.Description, 26), trunc(j.Command, 10), j.Origin, next, trunc(last, 30), strings.Join(flags, ",")))
 	}
-	header := fmt.Sprintf("%-22s %-26s %-10s %-7s %-16s %-30s %s", "JOB", "SCHEDULE", "COMMAND", "ORIGIN", "NEXT", "LAST RUN", "STATE")
-	out := titleStyle.Render("Jobs of "+m.project) + dimStyle.Render("  enter runs, n new, e edit, d delete, p pause/resume, r run now, A approve, esc back") + "\n" + m.table(header, rows, m.cursor[screenJobs])
+	header := columns(cli.JobView{Project: "PROJECT"}, "JOB", "SCHEDULE", "COMMAND", "ORIGIN", "NEXT", "LAST RUN", "STATE")
+	title, approve := "Jobs of "+m.project, "A approve"
+	if m.allJobs() {
+		title, approve = "All jobs", "A approve the job"
+	}
+	out := titleStyle.Render(title) + dimStyle.Render("  enter runs, n new, e edit, d delete, p pause/resume, r run now, "+approve+", esc back") + "\n" + m.table(header, rows, m.cursor[screenJobs])
 	for _, p := range m.projects {
-		if p.Name != m.project {
+		if !m.allJobs() && p.Name != m.project {
 			continue
 		}
+		prefix := ""
+		if m.allJobs() {
+			prefix = p.Name + ": "
+		}
 		for _, e := range p.Errors {
-			out += errorStyle.Render(e.String()) + "\n"
+			out += errorStyle.Render(prefix+e.String()) + "\n"
 		}
 		for _, w := range p.Warnings {
-			out += warnStyle.Render(w.String()) + "\n"
+			out += warnStyle.Render(prefix+w.String()) + "\n"
 		}
 	}
 	return out

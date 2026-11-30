@@ -97,6 +97,8 @@ func (m *model) attentionKey(key string) tea.Cmd {
 			m.openProject(row.item.Project)
 		} else if row.entry != nil {
 			m.openProject(row.entry.Project)
+		} else {
+			m.openProject("")
 		}
 		return nil
 	case "o":
@@ -127,6 +129,7 @@ func (m *model) attentionKey(key string) tea.Cmd {
 
 func (m *model) openProject(name string) {
 	m.project = name
+	m.jobs = nil
 	m.cursor[screenJobs] = 0
 	m.push(screenJobs)
 	m.reload()
@@ -185,7 +188,7 @@ func (m *model) attentionView() string {
 	}
 	title := titleStyle.Render("Attention") + dimStyle.Render("  enter details, r run now, p pause/resume, A approve, o open ref, J jobs, P projects, R all runs, q quit") + "\n"
 	if len(rows) == 0 {
-		return title + "\n" + okStyle.Render("Nothing waits for you.") + dimStyle.Render(" P projects, R all runs") + "\n"
+		return title + "\n" + okStyle.Render("Nothing waits for you.") + dimStyle.Render(" J all jobs, P projects, R all runs") + "\n"
 	}
 	header := fmt.Sprintf(attentionFormat, "WHERE", "WHAT", "SINCE", "DETAIL")
 	out := title + m.table(header, rows, selected)
