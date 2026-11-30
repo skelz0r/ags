@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/locale"
 	"github.com/skelz0r/ags/internal/state"
 )
 
@@ -106,7 +107,7 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	}
 	cmd := exec.Command(inv.Argv[0], inv.Argv[1:]...)
 	cmd.Dir = inv.Dir
-	cmd.Env = append(os.Environ(), inv.Env...)
+	cmd.Env = locale.Ensure(append(os.Environ(), inv.Env...))
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if inv.Command.Stdin == config.StdinPrompt {
 		cmd.Stdin = strings.NewReader(inv.Stdin)
@@ -185,6 +186,7 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		"AGS_PRECHECK_LOG="+logPath,
 		"AGS_PRECHECK_WARNINGS="+warningsPath,
 	)
+	cmd.Env = locale.Ensure(cmd.Env)
 	cmd.Stdout = multiFile{stdout, log}
 	cmd.Stderr = stderr
 	result := runProcess(ctx, cmd, timeout)
