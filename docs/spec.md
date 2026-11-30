@@ -454,6 +454,18 @@ usage.
   refused: such a session approves only the version of its click.
   So is `ags add --approve` there, and `ags new` leaves the job it
   writes unapproved instead of approving it.
+- `ags action <inbox item key> --label <label>|--free-text`: carry
+  out the action a click (the label of an option, a flag value so that
+  no label reads as a flag) or a free text (`--free-text`, the text
+  itself never passed) asks on a navette item of the daemon, from the
+  table the daemon recorded when it posted the item (see the navette
+  channel). It runs only what that
+  table holds: a label it does not hold, an item already resolved, or
+  a job whose fingerprint changed since the item was posted runs
+  nothing, exits non-zero and says so. An action ags carries out
+  itself (approve) prints its result; one that needs the session
+  (iterate) prints the brief the session follows. Refused inside a run,
+  like the editing commands.
 - `ags install`, `ags uninstall`: the service (LaunchAgent on macOS,
   systemd user unit on Linux, with the PATH of the installing shell)
   and skills linked into `~/.claude/skills`. The
@@ -716,14 +728,10 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     with `--target dispatch:<project directory>`, so a click or a free
     text starts a fresh agent session in the project (navette's
     dispatch deliverer), and two `--option`s: « Approuver ce diff
-    (<first 12 characters of the fingerprint>) », whose session runs
-    `ags approve <project>/<job> --yes --fingerprints <that prefix>`,
-    so ags itself refuses it once the job changed, and « Itérer »,
-    whose session changes the prompt, precheck or command from the
-    free text, which brings the item back with the new diff. The
-    description names no fingerprint: a session takes it from the
-    label of the click, never from an item already showing a newer
-    version. A
+    (<first 12 characters of the fingerprint>) », which approves that
+    version, and « Itérer », whose session changes the prompt, precheck
+    or command from the free text, which brings the item back with the
+    new diff. The description names no fingerprint. A
     truncated diff offers « Itérer » only: what was not shown cannot be
     approved from the phone. A navette client that refuses `--target`
     gets the item again without target nor options, retried with them
@@ -732,6 +740,22 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     characters, or holding a control character). Every other post
     but `done` carries `--no-options`, so the buttons leave an item
     that turns into another problem.
+  - Actions by local table: only a label goes through the navette
+    server, never a command. When an item is posted with options, the
+    daemon records in `state.json` (`navette.<key>.actions`) what each
+    label does (`approve` or `iterate`), with the job and its full
+    fingerprint, and what a free text does (the entry without label).
+    The dispatched session runs `ags action <key> --label '<label>'` (or
+    `--free-text`), which carries out that entry and nothing else:
+    approve the recorded fingerprint, or print the brief of an
+    iteration, which edits the shared `.ags.yml` only, never
+    `.ags.local.yml`, whose overrides run without approval. A forged or outdated label, an item already
+    closed, a job changed since the post: nothing runs, the session is
+    told so. The table lives with the item's record: replaced at each
+    post, dropped when the item closes, emptied when navette refuses
+    `--target` (and the item reposted within the hour, so is one whose
+    recorded table differs from the one it should carry, such as items
+    posted before the table existed).
   - Once the problem is gone (precheck passes, run succeeds, approved,
     reported, config fixed, job paused or removed) the item is posted
     `done`. A `failed` item closes as soon as a run succeeds or a
@@ -768,7 +792,9 @@ clear of Claude Code's `/schedule` and `/loop`.
   cron, write a shared prompt without naming a tool of this machine
   (that goes to the preprompts), say what to do when there is nothing
   to report, add a precheck when one avoids empty runs, then run `ags
-  validate --json` until it passes and show `ags next`.
+  validate --json` until it passes and show `ags next`. A session
+  dispatched by an inbox action on an `ags:` item hands it to `ags
+  action` and follows its output, without recognising labels itself.
 - **`ags-run`**: `ags run --dry-run` to check the prompt and argv, then
   run for real, and report the run status and the command's output.
 - **`ags-doctor`**: answer "why did this job not run": `ags doctor`,
@@ -824,7 +850,15 @@ What the tool guarantees, and nothing more:
   set): that prevents accidents, not an agent determined to edit the
   YAML or the state;
 - run directories, which hold prompts and outputs, are readable by you
-  only.
+  only;
+- a click in the inbox runs only what the daemon recorded on this Mac
+  for that label (`ags action`): a label the daemon did not post runs
+  nothing, and a free text only steers a session that edits the
+  shared job, whose new version waits for your approval. That does not
+  authenticate the click: a compromised navette server can send any
+  label the daemon currently offers, such as the approval of the
+  latest version, which you may not have read. It cannot make ags run
+  a command of its choosing.
 
 What leaves the Mac: only the `navette` channel, to your navette
 server. An item holds the project and job names, the status, dates,

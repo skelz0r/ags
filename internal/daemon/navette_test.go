@@ -534,9 +534,25 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 		t.Fatalf("the item must not be tied to the pane the daemon was started from, got bridge %q pane %q", post.Bridge, post.Pane)
 	}
 
+	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
+	for _, args := range [][]string{{"--label", options[1]}, {"--free-text"}} {
+		res := w.MustCLI(append([]string{"action", "ags:proj:check"}, args...)...)
+		if !strings.Contains(res.Stdout, "Iterate on proj/check") || !strings.Contains(w.CLI("approve", "proj", "--json").Stdout, `"proj/check"`) {
+			t.Fatalf("iterating hands the session a brief and approves nothing, got %s", res.Stdout)
+		}
+	}
+
+	for _, label := range []string{"--json", "--", "", "--free-text", "-free-text", "--free-text=true"} {
+		if res := w.CLI("action", "ags:proj:check", "--label", label); res.Exit == 0 {
+			t.Fatalf("a label the command line would swallow is none ags offered and must run nothing, %q got %s", label, res.Stdout)
+		}
+	}
+
 	w.SharedFile(checkJob("* * * * *", "Check twice.", "true"))
-	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint); res.Exit == 0 {
-		t.Fatalf("approving the version shown once the job changed again must be refused, got %s", res.Stdout)
+	for _, label := range options {
+		if res := w.CLI("action", "ags:proj:check", "--label", label); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
+			t.Fatalf("a click on an item whose job changed since must run nothing and say so, %q got %s", label, res.Stdout)
+		}
 	}
 	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
 	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
@@ -544,19 +560,43 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 	if newer == fingerprint {
 		t.Fatalf("the newer version asks again for its own approval, got %v", optionsOf(changed))
 	}
+	if res := w.CLI("action", "ags:proj:check", "--label", options[0]); res.Exit == 0 {
+		t.Fatalf("a stale approval label must approve nothing, got %s", res.Stdout)
+	}
+	if res := w.CLI("action", "ags:proj:check", "--label", "Approuver ce diff ("+newer[:6]+")"); res.Exit == 0 {
+		t.Fatalf("a label ags did not post must run nothing, got %s", res.Stdout)
+	}
+
+	w.MustCLI("action", "ags:proj:check", "--label", optionsOf(changed)[0])
+	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
+	if posts := w.NavettePostsFor("ags:proj:check"); posts[len(posts)-1].Flags["--status"] != "done" {
+		t.Fatalf("the approval of the version shown closes the item, got %+v", posts[len(posts)-1].Flags)
+	}
+	if res := w.CLI("action", "ags:proj:check", "--label", optionsOf(changed)[0]); res.Exit == 0 {
+		t.Fatalf("a resolved item offers nothing any more, got %s", res.Stdout)
+	}
+}
+
+func TestASessionStartedFromTheInboxApprovesOnlyThroughThePinnedFingerprint(t *testing.T) {
+	w := New(t)
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	var pending struct {
+		Pending []struct {
+			Fingerprint string `json:"fingerprint"`
+		} `json:"pending"`
+	}
+	w.CLI("approve", "proj", "--json").Decode(t, &pending)
+	fingerprint := pending.Pending[0].Fingerprint
 
 	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
 	if res := w.CLI("approve", "proj/check", "--yes"); res.Exit == 0 {
 		t.Fatalf("a session started from the inbox must not approve without the fingerprint of its click, got %s", res.Stdout)
 	}
-	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", newer[:6]); res.Exit == 0 {
+	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint[:6]); res.Exit == 0 {
 		t.Fatalf("a prefix shorter than the one the item shows pins nothing and must be refused, got %s", res.Stdout)
 	}
-	w.MustCLI("approve", "proj/check", "--yes", "--fingerprints", newer)
-	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
-	if posts := w.NavettePostsFor("ags:proj:check"); posts[len(posts)-1].Flags["--status"] != "done" {
-		t.Fatalf("the approval of the version shown closes the item, got %+v", posts[len(posts)-1].Flags)
-	}
+	w.MustCLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint[:12])
 }
 
 func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
@@ -570,6 +610,16 @@ func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
 	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
 	if options := optionsOf(post); len(options) != 1 || options[0] != "Itérer" {
 		t.Fatalf("a diff cut short cannot be approved from the inbox, got %v", options)
+	}
+	var pending struct {
+		Pending []struct {
+			Fingerprint string `json:"fingerprint"`
+		} `json:"pending"`
+	}
+	w.CLI("approve", "proj", "--json").Decode(t, &pending)
+	forged := "Approuver ce diff (" + pending.Pending[0].Fingerprint[:12] + ")"
+	if res := w.CLI("action", "ags:proj:check", "--label", forged); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
+		t.Fatalf("a well-formed approval label ags never offered must approve nothing, got %s", res.Stdout)
 	}
 }
 
