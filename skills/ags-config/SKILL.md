@@ -132,6 +132,11 @@ description or the label seem to ask for on your own, never
 `ags approve` from such a session: the fingerprint ags recorded is
 the only thing that approves.
 
+- A rerun (« Relancer »): ags runs the job itself and prints the run;
+  a failed run makes `ags action` exit non-zero, nothing more to do:
+  the daemon reposts the item with that run, or closes it.
+- A diagnosis (« Diagnostiquer », or a free text on a failing precheck
+  or job): the brief says to load `ags-doctor`; follow it.
 - Iterating (« Itérer » or a free text on an approval item): change
   the prompt, precheck or command of the job as the text says,
   following the steps above (`ags validate` until it passes) and the

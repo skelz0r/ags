@@ -1,6 +1,6 @@
 ---
 name: ags-doctor
-description: Answer "why did this ags job not run" or "why did it fail" by reading the daemon's health, the job's configuration and its run history, then propose the fix. Use when the user says a scheduled agent job did not run, ran late, was skipped or failed, or asks whether the ags daemon works.
+description: Answer "why did this ags job not run" or "why did it fail" by reading the daemon's health, the job's configuration and its run history, then propose the fix. Use when the user says a scheduled agent job did not run, ran late, was skipped or failed, or asks whether the ags daemon works. Also when an `ags action` brief says to load it to diagnose a failing precheck or job from the inbox.
 ---
 
 # ags-doctor
@@ -57,3 +57,23 @@ Read before concluding; every command accepts `--json`.
 Propose the fix (approve, resume, correct the cron or the precheck,
 raise `catch_up` or `timeout`, fix the command in the machine config)
 and let the user apply changes to the machine config.
+
+## Diagnosing from the inbox
+
+A session started by « Diagnostiquer » (or a free text) on an `ags:`
+item of a failing precheck or job gets its brief from `ags action`
+(see `ags-config`): follow it with the steps above, starting from the
+run it names.
+
+- The cause is in the job (a precheck that crashes, a prompt that misleads the agent):
+  fix it in the shared `.ags.yml` only, `ags validate` until it
+  passes, then commit as the project's rules say. Never
+  `.ags.local.yml`, never `ags approve`: the daemon turns the item into
+  an approval of the new version for the user.
+- The cause is outside the job (an access, a network, a script of the
+  project): fix it, then check it with the rerun command the brief
+  gives; the daemon reposts the item with the result, or closes it.
+- Only the user can fix it (a credential, a paid account, a decision):
+  ask with `navette ask --key <key>` what you need, and change nothing
+  else.
+- Never archive nor repost the item: the daemon owns it.
