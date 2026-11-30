@@ -15,7 +15,7 @@ Edit the jobs of a project registered with `ags`. The reference is
   prompt, precheck or command name changes.
 - `<project>/.ags.local.yml`: gitignored, personal. Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
-  `precheck_timeout`, `catch_up`, `prompt`) and holds personal jobs, which need a full
+  `precheck_timeout`, `outage_tolerance`, `catch_up`, `prompt`) and holds personal jobs, which need a full
   definition (`schedule` and `prompt` or `prompt_file`).
 - `~/.config/ags/config.yml`: the machine's commands and preprompt.
   Never write it from this skill; only read it to know the command
@@ -64,7 +64,8 @@ Edit the jobs of a project registered with `ags`. The reference is
    code, a timeout, over 64 KiB of stdout when the prompt uses
    `{precheck.output}`) is a `precheck_error`,
    notified. So a precheck that means to skip writes nothing on stderr
-   (warnings go to `$AGS_PRECHECK_WARNINGS`, see below), and a Ruby, Python or
+   (warnings go to `$AGS_PRECHECK_WARNINGS`, see below; exit 75 for a
+   source that is down), and a Ruby, Python or
    Node script lets its exceptions escape, stacktrace on stderr, never
    rescues them into a silent `exit 1`. For instance:
 
@@ -98,8 +99,21 @@ Edit the jobs of a project registered with `ags`. The reference is
      exit 0, or the precheck skipped), so a failed run leaves its items
      to the next one. Written straight into `$AGS_JOB_STATE_DIR`, they
      count as handled even when the command then fails.
+   - to remember ids, use `ags seen` rather than a file of its own: it
+     prints the keys not handled yet and goes through the staged state
+     by itself; `--ttl 30d` lets an item come back, and keeps the file
+     from growing for good:
+
+     ```sh
+     new=$(curl -fsS "$FEED" | jq -r '.[].id' | ags seen --ttl 30d) && test -n "$new" && echo "$new"
+     ```
 
    A precheck that calls APIs or pages through a feed:
+   - when the source is down (a 5xx, a 429, a timeout), exit 75 with
+     one line saying which on stdout, never a home-made outage file:
+     ags skips quietly while the outage lasts less than the job's
+     `outage_tolerance` (30m by default), then reports a
+     `precheck_error`, and leaves the state as it was;
    - give it time with `precheck_timeout: 3m` on the job (60 s by
      default) and budget against `$AGS_PRECHECK_DEADLINE` (Unix
      seconds when ags kills it), never a duration of its own: stop
