@@ -19,9 +19,13 @@ type Approval struct {
 }
 
 type Daemon struct {
-	PID       int       `json:"pid"`
-	StartedAt time.Time `json:"started_at"`
-	LastTick  time.Time `json:"last_tick"`
+	PID        int               `json:"pid"`
+	StartedAt  time.Time         `json:"started_at"`
+	LastTick   time.Time         `json:"last_tick"`
+	Executable string            `json:"executable,omitempty"`
+	Revision   string            `json:"revision,omitempty"`
+	BuiltAt    time.Time         `json:"built_at,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
 }
 
 type ConfigError struct {
@@ -77,6 +81,7 @@ type State struct {
 	ConfigErrors    map[string]ConfigError `json:"config_errors"`
 	Navette         map[string]NavetteItem `json:"navette,omitempty"`
 	Unavailable     map[string]Outage      `json:"unavailable,omitempty"`
+	Handoffs        map[string]*Handoffs   `json:"handoffs,omitempty"`
 	Daemon          Daemon                 `json:"daemon"`
 	LastPrune       time.Time              `json:"last_prune"`
 }
@@ -105,6 +110,9 @@ func (s *State) init() {
 	}
 	if s.Unavailable == nil {
 		s.Unavailable = map[string]Outage{}
+	}
+	if s.Handoffs == nil {
+		s.Handoffs = map[string]*Handoffs{}
 	}
 }
 
