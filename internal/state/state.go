@@ -40,8 +40,10 @@ type NavetteItem struct {
 }
 
 const (
-	ActionApprove = "approve"
-	ActionIterate = "iterate"
+	ActionApprove  = "approve"
+	ActionIterate  = "iterate"
+	ActionRerun    = "rerun"
+	ActionDiagnose = "diagnose"
 )
 
 type NavetteAction struct {
@@ -49,6 +51,7 @@ type NavetteAction struct {
 	Kind        string `json:"kind"`
 	Job         string `json:"job"`
 	Fingerprint string `json:"fingerprint"`
+	Run         string `json:"run,omitempty"`
 }
 
 func (n NavetteItem) Action(label string) (NavetteAction, bool) {

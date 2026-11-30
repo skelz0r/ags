@@ -77,6 +77,7 @@ type Run struct {
 	PrecheckFound bool       `json:"precheck_found,omitempty"`
 	StagedState   string     `json:"staged_state,omitempty"`
 	StderrTail    string     `json:"stderr_tail,omitempty"`
+	PrecheckTail  string     `json:"precheck_tail,omitempty"`
 	CommandAt     *time.Time `json:"command_started_at,omitempty"`
 }
 

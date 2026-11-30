@@ -49,13 +49,20 @@ func TestAPrecheckFailingRepeatedlyIsOneInboxItemClosedOnceItPasses(t *testing.T
 	if post.Flags["--type"] != "ags" || post.Flags["--title"] != "proj/check: precheck fails" {
 		t.Fatalf("expected an ags item titled after the job, got %+v", post.Flags)
 	}
-	if desc := post.Flags["--description"]; !strings.Contains(desc, "Last: precheck exit 2.") || strings.Contains(desc, "hunter2") {
-		t.Fatalf("expected the short reason without the precheck's stderr, got %q", desc)
-	}
-	for _, arg := range post.Args {
-		if arg == "--option" || arg == "--notify" {
-			t.Fatalf("the daemon has no pane to send a click back to, got %v", post.Args)
+	desc := post.Flags["--description"]
+	for _, want := range []string{
+		"Le precheck a échoué le Mon 19 Oct 10:00 : le job n'a pas tourné.",
+		"**Ce qui a planté** : le precheck `test -e fixed || { echo token=hunter2 >&2; exit 2; }` (exit 2). Dernière ligne de sa sortie : `token=hunter2`",
+		"**À faire** : corrige le precheck ou ce qu'il interroge",
+		"Fin de la sortie du precheck :\n\n```\ntoken=hunter2\n```",
+		"Cet item se ferme tout seul au prochain precheck qui passe.",
+	} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("the item shows what failed without opening the Mac, expected %q in %q", want, desc)
 		}
+	}
+	if options := optionsOf(post); !slices.Equal(options, []string{"Relancer", "Diagnostiquer"}) || slices.Contains(post.Args, "--notify") {
+		t.Fatalf("expected the item to offer a rerun and a diagnosis, got %v", post.Args)
 	}
 	if post.Bridge != "unset" || post.Pane != "unset" {
 		t.Fatalf("the item must not be tied to the pane the daemon was started from, got bridge %q pane %q", post.Bridge, post.Pane)
@@ -67,7 +74,7 @@ func TestAPrecheckFailingRepeatedlyIsOneInboxItemClosedOnceItPasses(t *testing.T
 	w.Write("fixed", "")
 	w.TickEvery(d, At(19, 10, 3, 30), At(19, 10, 4, 30), 30*time.Second)
 	posts := w.NavettePostsFor("ags:proj:check")
-	if len(posts) != 2 || posts[1].Flags["--status"] != "done" || posts[1].Flags["--description"] != "The precheck passes again." {
+	if len(posts) != 2 || posts[1].Flags["--status"] != "done" || posts[1].Flags["--description"] != "Le precheck passe de nouveau." {
 		t.Fatalf("expected the item closed once the precheck passes, got %+v", posts)
 	}
 	w.TickEvery(d, At(19, 10, 5, 0), At(19, 10, 5, 30), 30*time.Second)
@@ -218,7 +225,7 @@ func TestAStreakLongerThanTheLookBackIsStillOnePost(t *testing.T) {
 
 	w.TickEvery(d, At(19, 10, 35, 30), At(19, 11, 1, 0), 30*time.Second)
 	posts := w.NavettePostsFor("ags:proj:check")
-	if len(posts) != 2 || !strings.Contains(posts[1].Flags["--description"], "since Mon 19 Oct 10:00 (30+ runs)") {
+	if len(posts) != 2 || !strings.Contains(posts[1].Flags["--description"], "depuis Mon 19 Oct 10:00 (plus de 30 runs de suite)") {
 		t.Fatalf("expected one hourly repost keeping the streak's first failure, got %+v", posts)
 	}
 }
@@ -289,7 +296,7 @@ func TestANewStreakAfterAnUnpostedRecoveryIsPostedWithItsOwnStart(t *testing.T) 
 
 	posts := w.NavettePostsFor("ags:proj:check")
 	last := posts[len(posts)-1]
-	if len(posts) != 2 || last.Flags["--status"] != "waiting" || !strings.Contains(last.Flags["--description"], "since Mon 19 Oct 10:02") {
+	if len(posts) != 2 || last.Flags["--status"] != "waiting" || !strings.Contains(last.Flags["--description"], "depuis Mon 19 Oct 10:02") {
 		t.Fatalf("expected the new streak posted with its own start, got %+v", posts)
 	}
 }
@@ -436,6 +443,9 @@ func TestAJobFailingSeveralTimesInARowReachesTheInboxWithTheRealErrorAndWhatToDo
 	}
 	if post.Flags["--title"] != "proj/watch en échec" {
 		t.Fatalf("expected the item titled after the job, got %q", post.Flags["--title"])
+	}
+	if options := optionsOf(post); !slices.Equal(options, []string{"Relancer", "Diagnostiquer"}) || !strings.Contains(desc, "« Diagnostiquer »") {
+		t.Fatalf("a failing job offers the same rerun and diagnosis as a failing precheck, got %v", post.Args)
 	}
 }
 
@@ -686,8 +696,11 @@ func TestTheApprovalButtonsLeaveTheItemOnceItTurnsIntoAnotherProblem(t *testing.
 	w.MustCLI("approve", "proj/check", "--yes")
 	w.TickEvery(d, At(19, 10, 3, 30), At(19, 10, 4, 30), 30*time.Second)
 	failing := onlyPost(t, w.NavettePostsFor("ags:proj:check")[2:], "waiting")
-	if failing.Flags["--title"] != "proj/check: precheck fails" || !slices.Contains(failing.Args, "--no-options") {
-		t.Fatalf("the precheck item that follows the approval must withdraw its buttons, got %v", failing.Args)
+	if failing.Flags["--title"] != "proj/check: precheck fails" || !slices.Equal(optionsOf(failing), []string{"Relancer", "Diagnostiquer"}) {
+		t.Fatalf("the precheck item that follows the approval must replace its buttons, got %v", failing.Args)
+	}
+	if res := w.CLI("action", "ags:proj:check", "--label", "Itérer"); res.Exit == 0 {
+		t.Fatalf("the approval actions leave the table with their buttons, got %s", res.Stdout)
 	}
 }
 
@@ -703,5 +716,112 @@ func TestASessionStartedFromTheInboxCannotApproveThroughAddOrNew(t *testing.T) {
 	pending := w.CLI("approve", "proj", "--json").Stdout
 	if !strings.Contains(pending, `"proj/check"`) || !strings.Contains(pending, `"proj/extra"`) {
 		t.Fatalf("jobs written by an inbox session wait for the person's approval, got %s", pending)
+	}
+}
+
+func TestAFailingPrecheckCanBeRerunOrDiagnosedFromTheInbox(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(brokenPrecheck)
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 1, 0), 30*time.Second)
+	first := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	resolved, _ := filepath.EvalSymlinks(w.ProjectDir)
+	if target := first.Flags["--target"]; target != "dispatch:"+w.ProjectDir && target != "dispatch:"+resolved {
+		t.Fatalf("a click must start a session in the project of the job, got target %q", target)
+	}
+
+	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
+	for _, args := range [][]string{{"--label", "Diagnostiquer"}, {"--free-text"}} {
+		brief := w.MustCLI(append([]string{"action", "ags:proj:check"}, args...)...).Stdout
+		if !strings.Contains(brief, "load the ags-doctor skill") || !strings.Contains(brief, `ags action ags:proj:check --label "Relancer"`) {
+			t.Fatalf("a diagnosis hands the session the run to read and how to check its fix, got %s", brief)
+		}
+	}
+
+	w.Tick(d, At(19, 10, 1, 5))
+	d.Wait()
+	if len(w.NavettePostsFor("ags:proj:check")) != 1 {
+		t.Fatalf("a diagnosis under way leaves the item to its session, got %+v", w.NavettePostsFor("ags:proj:check"))
+	}
+
+	w.Now = At(19, 10, 1, 10)
+	if res := w.CLI("action", "ags:proj:check", "--label", "Relancer"); res.Exit == 0 || !strings.Contains(res.Stdout+res.Stderr, "precheck_error") {
+		t.Fatalf("a rerun of a still broken precheck runs it and says it failed, got %s %s", res.Stdout, res.Stderr)
+	}
+	w.Tick(d, At(19, 10, 1, 20))
+	d.Wait()
+	reported := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
+	if !slices.Equal(optionsOf(reported), []string{"Relancer", "Diagnostiquer"}) || reported.Flags["--description"] == first.Flags["--description"] {
+		t.Fatalf("the rerun is reported on the item at once, with its buttons back, got %+v", reported.Flags)
+	}
+
+	w.Write("fixed", "")
+	w.Now = At(19, 10, 1, 30)
+	w.MustCLI("action", "ags:proj:check", "--label", "Relancer")
+	w.Tick(d, At(19, 10, 1, 40))
+	d.Wait()
+	if posts := w.NavettePostsFor("ags:proj:check"); posts[len(posts)-1].Flags["--status"] != "done" {
+		t.Fatalf("a rerun that passes closes the item, got %+v", posts[len(posts)-1].Flags)
+	}
+}
+
+func TestAFailingPrecheckOfAProjectTooDeepToDispatchIsPostedWithoutActions(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	deep := filepath.Join(w.Root, strings.Repeat("d", 100), strings.Repeat("e", 100))
+	w.Write(filepath.Join(deep, ".ags.yml"), brokenPrecheck)
+	w.MustCLI("add", deep, "--name", "proj", "--approve")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 1, 0), 30*time.Second)
+
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	if post.Flags["--target"] != "" || len(optionsOf(post)) != 0 || !strings.Contains(post.Flags["--description"], "token=hunter2") || strings.Contains(post.Flags["--description"], "Relancer") {
+		t.Fatalf("without a directory to dispatch to, the item still shows the output, without actions, got %v", post.Args)
+	}
+}
+
+func TestAClickThatChangesNothingGetsItsButtonsBackWithinTheHour(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(strings.Replace(brokenPrecheck, `"* * * * *"`, `"0 10 * * 1"`, 1))
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 30), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+
+	w.Now = At(19, 10, 5, 0)
+	w.MustCLI("action", "ags:proj:check", "--label", "Diagnostiquer")
+	w.TickEvery(d, At(19, 10, 5, 30), At(19, 11, 4, 30), 30*time.Second)
+	if posts := w.NavettePostsFor("ags:proj:check"); len(posts) != 1 {
+		t.Fatalf("the session has the hour to act before the item is offered again, got %d posts", len(posts))
+	}
+	w.TickEvery(d, At(19, 11, 5, 0), At(19, 11, 6, 0), 30*time.Second)
+	again := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
+	if !slices.Equal(optionsOf(again), []string{"Relancer", "Diagnostiquer"}) {
+		t.Fatalf("navette withdrew the buttons on the click: a click that changed nothing gets them back, got %v", again.Args)
+	}
+}
+
+func TestThePrecheckItemShowsTheEndOfALongOutputAndWhyAgsRefusedIt(t *testing.T) {
+	for name, c := range map[string]struct{ precheck, prompt, want string }{
+		"error after a long output":     {`"yes progress | head -c 70000; echo authentication failed >&2; exit 2"`, "Check.", "Dernière ligne de sa sortie : `authentication failed`"},
+		"output over the limit":         {`"yes item | head -c 70000"`, "Check {precheck.output}", "(exit 0, refusé par ags : precheck output over 64 KiB"},
+		"one line longer than the tail": {`"head -c 3000 /dev/zero | tr '\\0' x >&2; echo >&2; exit 2"`, "Check.", "Dernière ligne de sa sortie : `xxxx"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.EnableNavette()
+			w.SharedFile(checkJob("* * * * *", c.prompt, c.precheck))
+			w.MustCLI("add", w.ProjectDir, "--name", "proj", "--approve")
+			d := w.Daemon()
+			w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 30), 30*time.Second)
+
+			desc := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting").Flags["--description"]
+			if !strings.Contains(desc, c.want) {
+				t.Fatalf("expected %q in %q", c.want, desc)
+			}
+		})
 	}
 }

@@ -255,7 +255,7 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 		if !sameEvent && !pb.Recent(now) {
 			continue
 		}
-		return seriesCondition(p, item, pb, pb.ToEnd && full, prev, sameEvent), true
+		return seriesCondition(p, j, item, pb, pb.ToEnd && full, prev, sameEvent), true
 	}
 	return navetteCondition{}, false
 }
@@ -334,7 +334,7 @@ func actionsHelp(j *config.Job, truncated bool) string {
 		approveOptionPrefix, iterate)
 }
 
-func seriesCondition(p *config.Project, item notify.NavetteItem, pb problem.Problem, truncated bool, prev state.NavetteItem, sameEvent bool) navetteCondition {
+func seriesCondition(p *config.Project, j *config.Job, item notify.NavetteItem, pb problem.Problem, truncated bool, prev state.NavetteItem, sameEvent bool) navetteCondition {
 	last, first := pb.Latest(), pb.Runs[len(pb.Runs)-1]
 	since, sig := first.ScheduledFor, pb.Kind+":"+first.ID
 	if truncated && sameEvent && !prev.Since.IsZero() && !prev.Since.After(first.HappenedAt()) {
@@ -346,6 +346,7 @@ func seriesCondition(p *config.Project, item notify.NavetteItem, pb problem.Prob
 	if pb.Kind == problem.Missed {
 		unit = "occurrence"
 	}
+	var actions []state.NavetteAction
 	count := plural(pb.Count, unit)
 	if truncated {
 		count = fmt.Sprintf("%d+ %ss", pb.Count, unit)
@@ -357,16 +358,84 @@ func seriesCondition(p *config.Project, item notify.NavetteItem, pb problem.Prob
 			count, at(since), at(pb.Last))
 	case problem.Failed:
 		item.Title, item.Status = key+" en échec", navetteWaiting
-		item.Description = failedDescription(key, last, at(since), pb.Count, truncated)
+		item.Target, item.Options, actions = repairActions(p, j, last)
+		item.Description = failedDescription(key, last, at(since), pb.Count, truncated, repairHelp(item.Target, "ce qui bloque"))
 	default:
 		item.Title, item.Status = key+": precheck fails", navetteWaiting
-		item.Description = fmt.Sprintf("Precheck failing since %s (%s). Last: %s.\n\nDetails: `ags show %s`.",
-			at(since), count, shortReason(last), last.ID)
+		item.Target, item.Options, actions = repairActions(p, j, last)
+		item.Description = precheckDescription(key, j, last, at(since), pb.Count, truncated, repairHelp(item.Target, "le precheck"))
 	}
-	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: since}
+	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: since, actions: actions}
 }
 
-func failedDescription(key string, last *state.Run, since string, count int, truncated bool) string {
+const (
+	rerunOption    = "Relancer"
+	diagnoseOption = "Diagnostiquer"
+	precheckShown  = 120
+)
+
+func repairActions(p *config.Project, j *config.Job, last *state.Run) (string, []string, []state.NavetteAction) {
+	action := func(label, kind string) state.NavetteAction {
+		return state.NavetteAction{Label: label, Kind: kind, Job: j.Key(), Fingerprint: j.Fingerprint, Run: last.ID}
+	}
+	return dispatchActions(p, []state.NavetteAction{
+		action(rerunOption, state.ActionRerun), action(diagnoseOption, state.ActionDiagnose), action("", state.ActionDiagnose),
+	})
+}
+
+func precheckDescription(key string, j *config.Job, last *state.Run, since string, count int, truncated bool, help string) string {
+	var b strings.Builder
+	switch {
+	case truncated:
+		fmt.Fprintf(&b, "Le precheck échoue à chaque run depuis %s (plus de %d runs de suite) : le job ne tourne pas.", since, count)
+	case count == 1:
+		fmt.Fprintf(&b, "Le precheck a échoué le %s : le job n'a pas tourné.", since)
+	default:
+		fmt.Fprintf(&b, "Le precheck a échoué %d fois de suite depuis %s : le job ne tourne pas.", count, since)
+	}
+	precheck := strings.TrimSpace(j.Precheck)
+	command := strings.TrimSpace(firstLine(precheck))
+	if runes := []rune(command); len(runes) > precheckShown || command != precheck {
+		command = string(runes[:min(len(runes), precheckShown)]) + "…"
+	}
+	fmt.Fprintf(&b, "\n\n**Ce qui a planté** : le precheck %s (%s).", inlineCode(command), precheckExit(last))
+	if line := lastLine(last.PrecheckTail); line != "" {
+		fmt.Fprintf(&b, " Dernière ligne de sa sortie : %s", inlineCode(line))
+	} else {
+		fmt.Fprintf(&b, " Rien de conservé de sa sortie : elle est dans `ags show %s`.", last.ID)
+	}
+	fmt.Fprintf(&b, "\n\n**À faire** : corrige le precheck ou ce qu'il interroge (accès, réseau, service), puis relance avec `ags run %s` pour vérifier.%s", key, help)
+	if last.PrecheckTail != "" {
+		fence := codeFence(last.PrecheckTail)
+		fmt.Fprintf(&b, "\n\nFin de la sortie du precheck :\n\n%s\n%s\n%s", fence, last.PrecheckTail, fence)
+	}
+	fmt.Fprintf(&b, "\n\nDétails : `ags show %s`. Cet item se ferme tout seul au prochain precheck qui passe.", last.ID)
+	return b.String()
+}
+
+func repairHelp(target, what string) string {
+	if target == "" {
+		return ""
+	}
+	return fmt.Sprintf(" Depuis l'inbox : « %s » relance le job et met cet item à jour ; « %s », avec un texte libre si tu veux, lance une session qui cherche la cause et corrige %s, un changement du job repassant par son approbation.",
+		rerunOption, diagnoseOption, what)
+}
+
+func precheckExit(r *state.Run) string {
+	switch {
+	case strings.HasPrefix(r.Reason, "precheck timeout after "):
+		return "timeout après " + strings.TrimPrefix(r.Reason, "precheck timeout after ")
+	case strings.HasPrefix(r.Reason, "start: "):
+		return "n'a pas pu démarrer : " + strings.TrimPrefix(r.Reason, "start: ")
+	case r.ExitCode != nil && *r.ExitCode == 0:
+		return "exit 0, refusé par ags : " + r.Reason
+	case r.ExitCode == nil:
+		return shortReason(r)
+	}
+	return describeExit(r)
+}
+
+func failedDescription(key string, last *state.Run, since string, count int, truncated bool, help string) string {
 	var b strings.Builder
 	switch {
 	case truncated:
@@ -383,7 +452,7 @@ func failedDescription(key string, last *state.Run, since string, count int, tru
 	} else {
 		fmt.Fprintf(&b, " Rien sur stderr : la sortie est dans `ags show %s`.", last.ID)
 	}
-	fmt.Fprintf(&b, "\n\n**À faire** : %s", todo)
+	fmt.Fprintf(&b, "\n\n**À faire** : %s%s", todo, help)
 	switch {
 	case last.StagedState == state.StagedDiscarded && last.PrecheckFound:
 		b.WriteString("\n\nLe precheck avait trouvé du travail : son état n'a pas été validé, le prochain run le retrouvera.")
@@ -511,7 +580,7 @@ func (d *Daemon) resolution(key string, prev state.NavetteItem) string {
 	case eventNoReport:
 		return "No longer awaiting a report."
 	case state.StatusPrecheckError:
-		return "The precheck passes again."
+		return "Le precheck passe de nouveau."
 	case state.StatusFailed:
 		return d.failureResolution(key, j)
 	case state.StatusMissed:

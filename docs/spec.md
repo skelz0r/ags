@@ -659,7 +659,9 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   became of its staged state (`staged_state`), for a failed run the
   last 12 non-blank lines of its stderr, control characters removed
   and each line cut at 200 characters (`stderr_tail`, read before the
-  64 KiB cut), the first 64 KiB of stdout and
+  64 KiB cut), for a `precheck_error` the last 20 non-blank lines of
+  the precheck's stdout then stderr within 2,000 bytes, read before
+  the 64 KiB cut and cleaned the same way (`precheck_tail`), the first 64 KiB of stdout and
   stderr, and the precheck's stdout and stderr (`precheck.log`, first
   64 KiB). A `precheck_error` is never folded. A hand-off command can
   print an id on stdout to link the run to whatever it handed off to.
@@ -693,11 +695,20 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     run, so the next occurrence does not hide it. A problem older than
     7 days opens no item; an item already open stays open until
     resolved.
-  - `waiting` when you have to act, `info` for `missed`. The description
-    says since when, how many runs, the last short reason and the run
-    id for `ags show`; a new streak posts at once, a growing count at
-    most once an hour. A streak longer than the 30 entries keeps the
+  - `waiting` when you have to act, `info` for `missed`. The
+    description says since when, how many runs and the run id for
+    `ags show`; a new streak posts at once, a growing count at most
+    once an hour. A streak longer than the 30 entries keeps the
     start recorded when its item opened.
+  - A `precheck_error` item, in French, says how many prechecks failed
+    in a row and since when, so the job does not run; the precheck's
+    command (its first line, cut at 120 characters), its exit (code,
+    timeout, could not start, or an exit 0 refused by ags and why),
+    the last line of `precheck_tail`, or a pointer to `ags show` when
+    nothing was kept; what to
+    do (fix the precheck or what it reads, then `ags run`); the whole
+    `precheck_tail` in a code block; and that it closes by itself at
+    the next precheck that passes.
   - A `failed` item opens only once the failure is confirmed, as in
     `ags attention`. Written in French, it says how many runs failed in
     a row and since when; what broke, by the last run's most likely
@@ -745,13 +756,29 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     daemon records in `state.json` (`navette.<key>.actions`) what each
     label does (`approve` or `iterate`), with the job and its full
     fingerprint, and what a free text does (the entry without label).
-    The dispatched session runs `ags action <key> --label '<label>'` (or
-    `--free-text`), which carries out that entry and nothing else:
+    The dispatched session runs `ags action <key> --label '<label>'`
+    (or `--free-text`), which carries out that entry and nothing else:
     approve the recorded fingerprint, or print the brief of an
     iteration, which edits the shared `.ags.yml` only, never
-    `.ags.local.yml`, whose overrides run without approval. A forged or outdated label, an item already
-    closed, a job changed since the post: nothing runs, the session is
-    told so. The table lives with the item's record: replaced at each
+    `.ags.local.yml`, whose overrides run without approval. A forged
+    or outdated label, an item already closed, a job changed since the
+    post: nothing runs, the session is told so.
+  - `precheck_error` and `failed` items offer « Relancer » and
+    « Diagnostiquer », and say so in their « À faire » when the project
+    can be dispatched to. « Relancer » (`rerun`) runs the job as
+    `ags run` does, then marks the item's record so that the next tick
+    reposts it with the new run, or closes it when the run went
+    through: the item is the report. « Diagnostiquer » (`diagnose`),
+    also what a free text does, prints a brief: load `ags-doctor`,
+    start from the run the item showed (recorded with the action), fix
+    a job only in the shared `.ags.yml`, where its change comes back as
+    an `unapproved` item, check a fix made outside the job with the
+    rerun label, and ask the user what only they can do.
+  - navette withdraws an item's buttons on a click. An action that
+    only prints a brief (iterate, diagnose) marks the record so that
+    the item is reposted an hour later if nothing else changed it
+    meanwhile: a session that changed nothing leaves the buttons back
+    on the item, one that changed the job brings it back at once. The table lives with the item's record: replaced at each
     post, dropped when the item closes, emptied when navette refuses
     `--target` (and the item reposted within the hour, so is one whose
     recorded table differs from the one it should carry, such as items
@@ -762,9 +789,9 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     precheck passes with nothing to do, and says which and when; one
     opened under an older rule for a single failure closes saying ags
     now waits for several failures in a row.
-  - Never `--notify`, and `--option` only on an `unapproved` item,
-    whose clicks go to a dispatched session rather than a pane: the
-    daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and
+  - Never `--notify`, and `--option` only on `unapproved`,
+    `precheck_error` and `failed` items, whose clicks go to a
+    dispatched session rather than a pane: the daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and
     `HERDR_PANE_ID` are removed from its environment. `navette` runs
     from the project directory, so the item gets the project's tag.
   - `navette` runs under a UTF-8 locale (`LC_ALL=en_US.UTF-8` when
@@ -799,7 +826,9 @@ clear of Claude Code's `/schedule` and `/loop`.
   run for real, and report the run status and the command's output.
 - **`ags-doctor`**: answer "why did this job not run": `ags doctor`,
   `ags jobs`, `ags runs --since`, `ags show`, read skip reasons, missed
-  counts and precheck output, propose the fix.
+  counts and precheck output, propose the fix. Also what the
+  « Diagnostiquer » brief loads: fix the cause in a session started
+  from the inbox, within the limits of that brief.
 
 ## Security
 
@@ -862,10 +891,14 @@ What the tool guarantees, and nothing more:
 
 What leaves the Mac: only the `navette` channel, to your navette
 server. An item holds the project and job names, the status, dates,
-counts, a run id, the short reason (an exit code, a timeout: never
-the precheck's stderr or stdout) and, for a config error, its first
-line (file, line and what is wrong, which may quote a key of the
-file). Never a prompt, a command's output nor anything from a run
+counts, a run id, the short reason (an exit code, a timeout) and, for
+a config error, its first line (file, line and what is wrong, which
+may quote a key of the file). An `unapproved` item adds the diff of
+the job's prompt, precheck and command; a `failed` item the last lines
+of the command's stderr (`stderr_tail`); a `precheck_error` item the
+precheck's first line and the end of its output (`precheck_tail`),
+which may hold whatever the precheck printed, a secret included. Never
+a command's stdout, a rendered prompt nor anything else from a run
 directory.
 
 ## Out of scope

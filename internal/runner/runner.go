@@ -115,7 +115,7 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	result := runProcess(ctx, cmd, inv.Command.Timeout)
 	stdout.Close()
 	stderr.Close()
-	run.StderrTail = stderrTail(filepath.Join(rn.Store.RunDir(run), "stderr"))
+	run.StderrTail = tail(filepath.Join(rn.Store.RunDir(run), "stderr"), tailBytes, tailLines)
 	truncate(filepath.Join(rn.Store.RunDir(run), "stdout"))
 	truncate(filepath.Join(rn.Store.RunDir(run), "stderr"))
 
@@ -215,6 +215,9 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		}
 	}
 	run.ExitCode = result.exitCode
+	if run.Status == state.StatusPrecheckError {
+		run.PrecheckTail = precheckTail(stdoutPath, stderrPath)
+	}
 	return "", false
 }
 
@@ -369,25 +372,48 @@ func firstLine(s string) string {
 }
 
 const (
-	tailBytes     = 4096
-	tailLines     = 12
-	tailLineRunes = 200
+	tailBytes         = 4096
+	tailLines         = 12
+	tailLineRunes     = 200
+	precheckTailBytes = 2000
+	precheckTailLines = 20
 )
 
-func stderrTail(path string) string {
+func precheckTail(stdoutPath, stderrPath string) string {
+	lines := append(tailLinesOf(stdoutPath, precheckTailBytes), tailLinesOf(stderrPath, precheckTailBytes)...)
+	size := 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		size += len(lines[i]) + 1
+		if size-1 > precheckTailBytes || len(lines)-i > precheckTailLines {
+			lines = lines[i+1:]
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func tail(path string, maxBytes int64, maxLines int) string {
+	kept := tailLinesOf(path, maxBytes)
+	if len(kept) > maxLines {
+		kept = kept[len(kept)-maxLines:]
+	}
+	return strings.Join(kept, "\n")
+}
+
+func tailLinesOf(path string, maxBytes int64) []string {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return ""
+		return nil
 	}
-	offset := max(0, info.Size()-tailBytes)
+	offset := max(0, info.Size()-maxBytes)
 	buf := make([]byte, info.Size()-offset)
 	n, _ := f.ReadAt(buf, offset)
-	text := strings.ToValidUTF8(string(buf[:n]), "")
+	text := strings.TrimRight(strings.ToValidUTF8(string(buf[:n]), ""), "\n")
 	lines := strings.Split(text, "\n")
 	if offset > 0 && len(lines) > 1 {
 		lines = lines[1:]
@@ -403,10 +429,7 @@ func stderrTail(path string) string {
 		}
 		kept = append(kept, line)
 	}
-	if len(kept) > tailLines {
-		kept = kept[len(kept)-tailLines:]
-	}
-	return strings.Join(kept, "\n")
+	return kept
 }
 
 func printable(r rune) rune {
