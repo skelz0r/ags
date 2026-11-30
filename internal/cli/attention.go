@@ -22,11 +22,13 @@ const (
 	AttentionNoReport      = problem.NoReport
 	AttentionMissed        = problem.Missed
 	AttentionUnapproved    = "unapproved"
+	AttentionMachine       = "machine"
 
 	recentWindow = 24 * time.Hour
 )
 
-var attentionOrder = []string{AttentionDaemon, AttentionConfig, AttentionPrecheckError, AttentionFailed, AttentionBlocked, AttentionAgentFailed, AttentionNoReport, AttentionMissed, AttentionUnapproved}
+var attentionOrder = []string{AttentionDaemon, AttentionConfig, problem.Runaway, problem.Loop, AttentionPrecheckError, problem.PrecheckFlaky, AttentionFailed, AttentionBlocked, AttentionAgentFailed, AttentionNoReport, AttentionMachine, AttentionMissed, AttentionUnapproved,
+	problem.SilentSkip, problem.SkipWarnings, problem.Unproductive, problem.SlowPrecheck}
 
 type AttentionItem struct {
 	Kind        string     `json:"kind"`
@@ -42,6 +44,7 @@ type AttentionItem struct {
 	File        string     `json:"file,omitempty"`
 	Line        int        `json:"line,omitempty"`
 	Fingerprint string     `json:"fingerprint,omitempty"`
+	Advisory    bool       `json:"advisory,omitempty"`
 }
 
 type DaemonView struct {
@@ -88,13 +91,16 @@ func (a *App) collectAttention() (Attention, error) {
 	if !alive {
 		at.Items = append(at.Items, AttentionItem{Kind: AttentionDaemon, Summary: "daemon down: " + detail})
 	}
+	for _, f := range problem.MachineFindings(st.Daemon) {
+		at.Items = append(at.Items, AttentionItem{Kind: AttentionMachine, Summary: f.Detail})
+	}
 
 	m, machineIssues := a.loadMachine()
 	home := a.Getenv("HOME")
 	for _, issue := range machineIssues {
 		at.Items = append(at.Items, configItem("", issue, home))
 	}
-	known := map[string]bool{}
+	known := map[string]*config.Job{}
 	invalid := map[string]bool{}
 	reg, err := a.registry()
 	if err != nil {
@@ -110,7 +116,7 @@ func (a *App) collectAttention() (Attention, error) {
 			continue
 		}
 		for _, j := range p.Jobs {
-			known[j.Key()] = true
+			known[j.Key()] = j
 			if st.Approved(j) || !j.Enabled {
 				continue
 			}
@@ -128,11 +134,11 @@ func (a *App) collectAttention() (Attention, error) {
 	}
 	var kept []*state.Run
 	for _, r := range runs {
-		if known[r.Key()] || invalid[r.Project] {
+		if known[r.Key()] != nil || invalid[r.Project] {
 			kept = append(kept, r)
 		}
 	}
-	at.Items = append(at.Items, runItems(store, m, kept, now)...)
+	at.Items = append(at.Items, runItems(store, m, kept, now, known, st.Handoffs)...)
 	at.Recent = recentReports(kept, now)
 
 	rank := map[string]int{}
@@ -156,7 +162,7 @@ func configItem(project string, issue config.Issue, home string) AttentionItem {
 	return AttentionItem{Kind: AttentionConfig, Project: project, Summary: issue.Message, File: paths.Abbreviate(issue.File, home), Line: issue.Line}
 }
 
-func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time) []AttentionItem {
+func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time, jobs map[string]*config.Job, handoffs map[string]*state.Handoffs) []AttentionItem {
 	byJob := map[string][]*state.Run{}
 	var keys []string
 	for _, r := range runs {
@@ -167,7 +173,7 @@ func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time
 	}
 	var items []AttentionItem
 	for _, key := range keys {
-		for _, p := range problem.Of(store, m, byJob[key], now).Problems() {
+		for _, p := range problem.Of(store, m, byJob[key], now).With(jobs[key], handoffs[key]).Problems() {
 			if p.Recent(now) {
 				items = append(items, problemItem(p, m))
 			}
@@ -179,7 +185,10 @@ func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time
 func problemItem(p problem.Problem, m *config.Machine) AttentionItem {
 	r := p.Latest()
 	since, last := p.Since, p.Last
-	item := AttentionItem{Kind: p.Kind, Key: r.Key(), Project: r.Project, Job: r.Job, Run: r.ID, Count: p.Count, Since: &since, Last: &last, Summary: oneLine(r.Reason)}
+	item := AttentionItem{Kind: p.Kind, Key: r.Key(), Project: r.Project, Job: r.Job, Run: r.ID, Count: p.Count, Since: &since, Last: &last, Summary: oneLine(r.Reason), Ref: p.Ref, Advisory: p.Advisory()}
+	if p.Detail != "" {
+		item.Summary = p.Detail
+	}
 	switch p.Kind {
 	case problem.Failed:
 		if item.Summary == "" && r.ExitCode != nil {
@@ -214,8 +223,18 @@ func AttentionLabel(kind string) string {
 		return "agent failed"
 	case AttentionNoReport:
 		return "no report"
-	case AttentionBlocked, AttentionUnapproved:
+	case AttentionBlocked, AttentionUnapproved, AttentionMachine:
 		return kind
+	case problem.PrecheckFlaky:
+		return "FLAKY"
+	case problem.SilentSkip:
+		return "silent skip"
+	case problem.SkipWarnings:
+		return "warnings"
+	case problem.Unproductive:
+		return "unproductive"
+	case problem.SlowPrecheck:
+		return "slow precheck"
 	}
 	return strings.ToUpper(kind)
 }

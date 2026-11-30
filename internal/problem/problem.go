@@ -24,23 +24,31 @@ const (
 )
 
 type Problem struct {
-	Kind  string
-	Runs  []*state.Run
-	Since time.Time
-	Last  time.Time
-	Count int
-	ToEnd bool
+	Kind   string
+	Runs   []*state.Run
+	Since  time.Time
+	Last   time.Time
+	Count  int
+	ToEnd  bool
+	Detail string
+	Ref    string
 }
+
+func (p Problem) Advisory() bool { return Advisory[p.Kind] }
 
 func (p Problem) Latest() *state.Run { return p.Runs[0] }
 
-func (p Problem) Recent(now time.Time) bool { return !p.Last.Before(now.Add(-Window)) }
+func (p Problem) Recent(now time.Time) bool {
+	return health[p.Kind] || !p.Last.Before(now.Add(-Window))
+}
 
 type Job struct {
-	store   *state.Store
-	machine *config.Machine
-	history []*state.Run
-	now     time.Time
+	store    *state.Store
+	machine  *config.Machine
+	history  []*state.Run
+	now      time.Time
+	config   *config.Job
+	handoffs *state.Handoffs
 }
 
 func Of(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time) Job {
@@ -51,7 +59,9 @@ func Of(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time)
 
 func (j Job) Runs() []*state.Run { return j.history }
 
-func (j Job) Problems() []Problem {
+func (j Job) Problems() []Problem { return append(j.Series(), j.Health()...) }
+
+func (j Job) Series() []Problem {
 	var found []Problem
 	for _, derive := range []func() (Problem, bool){j.precheck, j.failed, j.report, j.noReport, j.missed} {
 		if p, ok := derive(); ok {
@@ -74,7 +84,7 @@ func (j Job) failed() (Problem, bool) {
 	series, toEnd := j.series(state.StatusFailed, func(r *state.Run) bool {
 		return (!r.CommandStarted() && !NothingToDo(r)) || r.Status == state.StatusRunning
 	})
-	if len(series) == 0 || !confirmed(series, j.now) {
+	if len(series) == 0 || !j.confirmed(series) {
 		return Problem{}, false
 	}
 	return Problem{Kind: Failed, Runs: series, Count: len(series), ToEnd: toEnd,
@@ -85,8 +95,8 @@ func NothingToDo(r *state.Run) bool {
 	return r.Status == state.StatusSkipped && strings.HasPrefix(r.Reason, state.ReasonPrecheck)
 }
 
-func confirmed(series []*state.Run, now time.Time) bool {
-	return len(series) >= FailedAfter || !now.Before(endedAt(series[0]).Add(FailedGrace))
+func (j Job) confirmed(series []*state.Run) bool {
+	return len(series) >= FailedAfter || !j.now.Before(endedAt(series[0]).Add(FailedGrace))
 }
 
 func (j Job) report() (Problem, bool) {

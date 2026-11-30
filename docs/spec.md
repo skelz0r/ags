@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -112,16 +112,18 @@ commands:
     stdin: prompt
 
 notifications:
-  on: [failed, missed, precheck_error, invalid, unapproved, no_report]
+  on: [failed, missed, precheck_error, invalid, unapproved, no_report, health]
   channels: [desktop, navette]
 
 precheck_timeout: 60s
 ```
 
 `notifications.on` takes `failed`, `missed`, `precheck_error`,
-`invalid` (a config error), `unapproved` and `no_report` (a hand-off
-with no `ags report` past the command's `report_within`); all of them
-by default. `channels` takes any of:
+`invalid` (a config error), `unapproved`, `no_report` (a hand-off
+with no `ags report` past the command's `report_within`) and `health`
+(the health signals of a job or of the daemon, see `ags attention`,
+navette only); all of them by default. A config that lists its events
+gets no `health` item until it adds it. `channels` takes any of:
 
 - `desktop`: a macOS notification through `osascript`, on Linux
   `notify-send`, silently nothing when it is not installed; `macos` is
@@ -558,9 +560,14 @@ usage.
 - `ags daemon`: the foreground loop the service runs.
 - `ags doctor`: service loaded (running, on Linux), daemon alive, last tick, every
   project path present and its files valid, every command's program
-  found, no job whose latest precheck crashed (`precheck_error` in the
-  last 7 days), no `succeeded` run of the last 7 days still without a
-  report past its command's `report_within`.
+  found, then one check per item of `ags attention` other than
+  `daemon`, `config` and `unapproved` (already checked above): the
+  same derivation as the TUI and the inbox, so the three never
+  disagree. `missed`, `machine` and the advisory signals print `warn`
+  (`"ok": true, "warn": true` in JSON) and do not fail the command;
+  every other item fails it. A check's detail gives its kind, the
+  start of the series as a date and the run to `ags show`, never a
+  relative time, so the same problem reads the same at each call.
 - `ags attention`: what waits for you, read-only, the TUI's home
   screen. One item per job and kind, a series counted once (20
   `precheck_error` of a job are one item, `failing since 3d, x20`),
@@ -592,7 +599,45 @@ usage.
     listed, the job ran;
   - `unapproved`: an enabled shared job never approved or changed
     since, with its `fingerprint` (what `ags approve --fingerprints`
-    expects), file and line.
+    expects), file and line;
+  - health signals, derived from the same entries, in this order of
+    urgency among the kinds above:
+    - `runaway` (before `precheck_error`), for a job with a precheck
+      (without one, each occurrence hands off by design): more
+      hand-offs (runs whose command started) in the last 24 h than the job's ceiling,
+      5 times the median of its hand-offs per day over the 14 days
+      before today, counting only days with one, and at least 20;
+      with fewer than 3 such days the ceiling is 20. The counts live
+      in `state.json` (`handoffs`, per job: per day for 15 days, and
+      the times of the last 24 h), written when a command starts, so
+      they outlive pruned run directories and a runaway cannot raise
+      its own ceiling the same day;
+    - `loop` (before `precheck_error`): 5 hand-offs or more within 7
+      days whose reports carry the same `ref`: the precheck hands the
+      same item over and over;
+    - `precheck_flaky` (after `precheck_error`): 3 `precheck_error`
+      or more in the last 24 h while the latest precheck passed, so a
+      burst of errors no longer hides behind the next skip;
+    - `machine` (after `no_report`): the daemon itself, from what it
+      recorded at start: no `SSH_AUTH_SOCK` in its environment (git
+      over ssh fails with `Permission denied (publickey)`), the binary
+      at its executable path is now another build than the one running
+      (installed but not restarted), several `ags` in its `PATH`;
+    - advisory, after `unapproved`, `warn` in `ags doctor`:
+      `silent_skip`, the job's latest precheck skip within 7 days gave
+      no reason (exit 1, nothing on stdout: a crash without message
+      looks the same); `skip_warnings`, that skip's reason holds lines
+      starting with `warning:`, or warnings the precheck wrote to
+      `$AGS_PRECHECK_WARNINGS`; `unproductive`, at least 3 of its
+      reports of the last 14 days say `nothing` or `blocked`, and they
+      are at least 60 % of them; `slow_precheck`, over at least 5
+      prechecks of the last 7 days, the 95th percentile of their
+      duration (`precheck_seconds`) is above 75 % of the job's
+      precheck timeout. A folded series of skips is one sample, its
+      last occurrence: the entry keeps no other duration.
+    The thresholds were set by replaying a month of real history: each
+    fires on the incidents it was made for and not on jobs that run
+    every 5 minutes and skip almost always.
   A job's entries are read in the order they happened (a manual run
   or a catch-up started out of schedule order counts when it ran).
   Items of a job no longer in its project are left out; an invalid
@@ -754,7 +799,8 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   a background child still holding it does not keep the precheck
   waiting, and any byte on it, a lone newline included, counts.
   `ags doctor` fails a check for each job whose latest precheck in the
-  last 7 days was a `precheck_error`.
+  last 7 days was a `precheck_error` (the `precheck_error` item of
+  `ags attention`), and for a burst of them (`precheck_flaky`).
 - On exit 0 the precheck's stdout replaces `{precheck.output}` in the
   job's prompt, so what it found (new error reports, alerts, commits)
   travels with the run instead of through files the agent has to find
@@ -825,20 +871,28 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   errors, through desktop notifications; one notification per distinct
   error, not per tick. A succeeded run does not notify.
 - The `navette` channel is level-triggered: each tick the daemon
-  derives, from the state and the last 30 entries of each job, what is
-  wrong now, and posts only what changed since its last post.
+  derives, from the state and the last 30 entries of each job (100 for
+  the health signals), what is wrong now, and posts only what changed since its last post.
   - One item per job, key `ags:<project>:<job>`, type `ags`; one per
     config error, key `ags:<project>:@config` (`ags:machine:@config`,
-    `ags:registry:@config`). A job's problem is, first that applies:
+    `ags:registry:@config`); one for the daemon's health,
+    `ags:machine:@health`. A job's problem is, first that applies:
     `unapproved`; then, read as `ags attention` reads a job's entries
     (same series, same order, same counts), its `precheck_error`
     series, its `failed` series, a succeeded hand-off without report
-    past `report_within`, its `missed` series. Unlike `ags attention`,
+    past `report_within`, `runaway`, `loop`, `precheck_flaky`, its
+    `missed` series, then the advisory signals (`skip_warnings`,
+    `silent_skip`, `slow_precheck`, `unproductive`). Unlike `ags attention`,
     any hand-off in the window counts, even before a later settled
     run, so the next occurrence does not hide it. A problem older than
     7 days opens no item; an item already open stays open until
     resolved.
-  - `waiting` when you have to act, `info` for `missed`. The
+  - `waiting` when you have to act, `info` for `missed`, the advisory
+    signals and the daemon's health. A health item, in French, says
+    what the signal saw and what to do, and offers « Diagnostiquer »
+    like a `failed` item; its signature is its kind (and the `ref` for
+    `loop`), so a chronic signal is not posted again when its numbers
+    move, beyond the hourly repost of a changed description. The
     description says since when, how many runs and the run id for
     `ags show`; a new streak posts at once, a growing count at most
     once an hour. A streak longer than the 30 entries keeps the
@@ -934,7 +988,7 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     opened under an older rule for a single failure closes saying ags
     now waits for several failures in a row.
   - Never `--notify`, and `--option` only on `unapproved`,
-    `precheck_error` and `failed` items, whose clicks go to a
+    `precheck_error`, `failed` and job health items, whose clicks go to a
     dispatched session rather than a pane: the daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and
     `HERDR_PANE_ID` are removed from its environment. `navette` runs
     from the project directory, so the item gets the project's tag.

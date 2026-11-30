@@ -22,12 +22,15 @@ const (
 	NavetteRepostEvery = time.Hour
 	NavetteRetryAfter  = 5 * time.Minute
 	navetteLookBack    = 30
+	healthLookBack     = 100
 	navetteWaiting     = "waiting"
 	navetteInfo        = "info"
 	navetteDone        = "done"
 	eventInvalid       = "invalid"
 	eventUnapproved    = "unapproved"
 	eventNoReport      = problem.NoReport
+	eventHealth        = "health"
+	navetteHealthKey   = "ags:machine:@health"
 	timeLayout         = "Mon 02 Jan 15:04"
 	approvalContext    = 3
 	approvalDiffMax    = 20000
@@ -157,6 +160,11 @@ func (d *Daemon) navetteConditions(st *state.State, now time.Time) (open map[str
 			open[c.item.Key] = c
 		}
 	}
+	if on(eventHealth) {
+		if c, ok := machineHealthCondition(st); ok {
+			open[c.item.Key] = c
+		}
+	}
 	if _, broken := st.ConfigErrors[registryKey]; broken {
 		for key := range st.Navette {
 			kept[key] = key != navetteConfigKey(machineKey) && key != navetteConfigKey(registryKey)
@@ -231,14 +239,25 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 		return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint, actions: actions}, true
 	}
 	prev, posted := st.Navette[item.Key]
-	job := problem.Of(d.store, d.machine, d.store.RecentRuns(p.Name, j.Name, navetteLookBack), now)
+	recent := d.store.RecentRuns(p.Name, j.Name, healthLookBack)
+	ordered := problem.Of(d.store, d.machine, recent, now).Runs()
+	job := problem.Of(d.store, d.machine, ordered[:min(len(ordered), navetteLookBack)], now)
 	full := len(job.Runs()) == navetteLookBack
 	byKind := map[string]problem.Problem{}
-	for _, pb := range job.Problems() {
+	for _, pb := range job.Series() {
 		byKind[pb.Kind] = pb
 	}
-	for _, kind := range []string{problem.PrecheckError, problem.Failed, problem.NoReport, problem.Missed} {
-		if !on(kind) {
+	for _, pb := range problem.Of(d.store, d.machine, recent, now).With(j, st.Handoffs[j.Key()]).Health() {
+		byKind[pb.Kind] = pb
+	}
+	for _, kind := range navetteKinds {
+		if !on(kind) && !(healthKinds[kind] && on(eventHealth)) {
+			continue
+		}
+		if healthKinds[kind] {
+			if pb, found := byKind[kind]; found {
+				return healthCondition(p, j, item, pb), true
+			}
 			continue
 		}
 		if kind == problem.NoReport {
@@ -259,6 +278,13 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 	}
 	return navetteCondition{}, false
 }
+
+var (
+	navetteKinds = []string{problem.PrecheckError, problem.Failed, problem.NoReport, problem.Runaway, problem.Loop, problem.PrecheckFlaky,
+		problem.Missed, problem.SkipWarnings, problem.SilentSkip, problem.SlowPrecheck, problem.Unproductive}
+	healthKinds = map[string]bool{problem.Runaway: true, problem.Loop: true, problem.PrecheckFlaky: true,
+		problem.SkipWarnings: true, problem.SilentSkip: true, problem.SlowPrecheck: true, problem.Unproductive: true}
+)
 
 const (
 	approveOptionPrefix = "Approuver ce diff"
@@ -564,8 +590,11 @@ func (d *Daemon) noReportCondition(p *config.Project, item notify.NavetteItem, j
 
 func (d *Daemon) resolution(key string, prev state.NavetteItem) string {
 	event, _, _ := strings.Cut(prev.Signature, ":")
-	if event == eventInvalid {
+	switch {
+	case event == eventInvalid:
 		return "Config fixed."
+	case key == navetteHealthKey:
+		return "Plus rien à signaler sur le daemon."
 	}
 	j := d.configuredJob(key)
 	switch {
@@ -585,6 +614,9 @@ func (d *Daemon) resolution(key string, prev state.NavetteItem) string {
 		return d.failureResolution(key, j)
 	case state.StatusMissed:
 		return "Ran again."
+	}
+	if healthKinds[event] {
+		return "Plus rien à signaler : le signal n'est plus là."
 	}
 	return "Resolved."
 }

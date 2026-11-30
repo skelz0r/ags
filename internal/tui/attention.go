@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/skelz0r/ags/internal/cli"
+	"github.com/skelz0r/ags/internal/problem"
 )
 
 type attentionRow struct {
@@ -158,7 +159,8 @@ func (m *model) openRef(ref string) tea.Cmd {
 
 func kindStyle(kind string) func(...string) string {
 	switch kind {
-	case cli.AttentionBlocked, cli.AttentionNoReport, cli.AttentionMissed, cli.AttentionUnapproved:
+	case cli.AttentionBlocked, cli.AttentionNoReport, cli.AttentionMissed, cli.AttentionUnapproved, cli.AttentionMachine,
+		problem.SilentSkip, problem.SkipWarnings, problem.Unproductive, problem.SlowPrecheck:
 		return warnStyle.Render
 	case "done":
 		return okStyle.Render
