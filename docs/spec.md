@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes), `runs/`, `jobs/` (one directory per job, for its precheck and command), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts), `runs/`, `jobs/` (one directory per job, for its precheck and command), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -262,6 +262,7 @@ Fields:
 | `prompt` / `prompt_file` | one required | inline text, or a path relative to the project |
 | `command` | `default_command` | name of a command of the machine config |
 | `precheck` | | shell command run in the project before the job |
+| `outage_tolerance` | `30m` | how long a precheck may answer "source unavailable" (exit 75) before it becomes a `precheck_error` (see [Precheck](#precheck)) |
 | `precheck_timeout` | machine `precheck_timeout` | how long the precheck may run before it is killed, at least `1s` (see [Precheck](#precheck)) |
 | `catch_up` | `12h` | how late a missed occurrence may still run, `never` to disable |
 | `enabled` | `true` | |
@@ -283,7 +284,7 @@ project file and merged into it:
 - `preprompt` is added after the project's;
 - a job that exists in the project file gets its fields replaced key by
   key (`command`, `schedule`, `enabled`, `precheck`,
-  `precheck_timeout`, `catch_up`, `prompt`);
+  `precheck_timeout`, `outage_tolerance`, `catch_up`, `prompt`);
 - a job that does not exist there is a personal job and needs a full
   definition.
 
@@ -330,8 +331,8 @@ machine without you seeing it.
 - The fingerprint of a shared job covers what decides what runs: its
   prompt (the content of `prompt_file` included), its precheck, its
   command name and the project preprompt, as written in the versioned
-  file. Schedule, `enabled`, timezone, `catch_up` and `precheck_timeout`
-  changes need no approval, and
+  file. Schedule, `enabled`, timezone, `catch_up`, `precheck_timeout` and
+  `outage_tolerance` changes need no approval, and
   neither does a local override of any field.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
@@ -646,7 +647,31 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   stderr rule a crashed precheck would read as "nothing to do" and
   fold into the skips, unseen. `test -n "$x"` and the like stay skips;
   a precheck that warns on stderr before skipping becomes an error, and
-  sends its warning to stdout, or nowhere, to skip quietly.
+  sends its warning to `AGS_PRECHECK_WARNINGS` to skip quietly.
+- Exit 75 (`EX_TEMPFAIL`): the source the precheck reads is
+  unavailable for now (a 502, a 429, a timeout of the API), stdout or
+  else stderr saying which, stderr allowed. ags records when the job's
+  outage started and for which precheck (`unavailable` in
+  `state.json`), and while it
+  lasts less than the job's `outage_tolerance` (30 min by default) the
+  run is `skipped` (`unavailable`), its first line of output kept as
+  the reason, not notified; past it, `precheck_error` (`precheck
+  unavailable for <duration>`), notified like any other, at each run
+  until the source answers. Any other end of the precheck, a timeout
+  included, ends the outage, and so does a run of the job without a
+  precheck or the removal of the job; a changed precheck starts a new
+  one; an interrupted run leaves it as it was, and so does a state
+  file that cannot be written, a `precheck_error` then. Outage skips
+  fold into one entry whatever their detail, the entry keeping the
+  first, so that a long outage stays one line and never pushes an open
+  problem out of the entries the inbox reads. An outage
+  skip discards the staged state, like an error, since the precheck
+  could not read what it would have marked; it neither ends nor
+  counts in a `precheck_error` series, does not close a `failed` item
+  as a precheck with nothing to do does, and is no recovery for
+  `ags doctor`. Each precheck had its
+  own tolerance, file and list of what counts as an outage; the
+  precheck still decides that, ags keeps the clock.
 - The precheck's exit code is recorded as the run's exit code whenever
   it stops the run (skip or error), and its stdout and stderr are kept
   in `precheck.log`: stdout and what it appended to the log as they
@@ -681,7 +706,8 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
 - Statuses: `running`, `succeeded` (command exited 0: for a hand-off,
   handed off, whatever the agent does next: its report says what it
   concluded), `failed`,
-  `skipped` (`precheck`, `overlap`, `paused`, `unapproved`), `precheck_error`,
+  `skipped` (`precheck`, `unavailable`, `overlap`, `paused`,
+  `unapproved`), `precheck_error`,
   `missed`.
 - Consecutive skips of a job with the same reason (the precheck's
   output included) fold into one entry: it keeps the first occurrence

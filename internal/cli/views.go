@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
@@ -138,8 +139,10 @@ func (v RunView) Label() string {
 func StatusLabel(status, reason string) string {
 	if status == state.StatusSkipped && reason != "" {
 		short := reason
-		if i := len(state.ReasonPrecheck); len(reason) > i && reason[:i] == state.ReasonPrecheck {
-			short = state.ReasonPrecheck
+		for _, prefix := range []string{state.ReasonPrecheck, state.ReasonUnavailable} {
+			if strings.HasPrefix(reason, prefix) {
+				short = prefix
+			}
 		}
 		return status + " (" + short + ")"
 	}

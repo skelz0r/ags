@@ -250,6 +250,7 @@ func (d *Daemon) decide(st *state.State, now time.Time) []*decision {
 		if !known[key] {
 			delete(st.Cursors, key)
 			delete(st.CursorSchedules, key)
+			delete(st.Unavailable, key)
 		}
 	}
 	return out

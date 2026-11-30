@@ -24,11 +24,13 @@ const (
 	OriginShared   = "shared"
 	OriginLocal    = "local"
 	DefaultCatchUp = 12 * time.Hour
+
+	DefaultOutageTolerance = 30 * time.Minute
 )
 
 var jobName = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
-var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "catch_up", "enabled"}
+var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "outage_tolerance", "catch_up", "enabled"}
 
 type field struct {
 	Value string
@@ -65,6 +67,7 @@ type Job struct {
 	CommandName     string
 	Precheck        string
 	PrecheckTimeout time.Duration
+	OutageTolerance time.Duration
 	CatchUp         time.Duration
 	CatchUpNever    bool
 	Enabled         bool
@@ -374,6 +377,8 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 		Line:    shared.Line,
 		Enabled: true,
 		CatchUp: DefaultCatchUp,
+
+		OutageTolerance: DefaultOutageTolerance,
 	}
 	if local != nil {
 		for k := range local.Fields {
@@ -457,6 +462,17 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 		}
 		if job.Precheck == "" {
 			p.Warnings.add(f.File, f.Line, "job %q: precheck_timeout is set but the job has no precheck", job.Name)
+		}
+	}
+
+	if f, ok := fields["outage_tolerance"]; ok {
+		if d, err := ParseDuration(f.Value); err != nil {
+			issues.add(f.File, f.Line, "job %q: outage_tolerance: %v", job.Name, err)
+		} else {
+			job.OutageTolerance = d
+		}
+		if job.Precheck == "" {
+			p.Warnings.add(f.File, f.Line, "job %q: outage_tolerance is set but the job has no precheck", job.Name)
 		}
 	}
 
