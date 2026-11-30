@@ -44,6 +44,12 @@ func TestASnoozedKeyStaysOutOfAgsSeenUntilItsSnoozeEnds(t *testing.T) {
 	w, run, handedOff := handedOffWatch(t)
 	w.Now = handedOff.Add(10 * time.Minute)
 	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "7d", "--reason", "noise, regresses on every deploy")
+	if out := w.MustCLI("snoozes", "proj/watch").Stdout; !strings.Contains(out, "ISSUE-1") || !strings.Contains(out, run.ID) {
+		t.Fatalf("expected the job's active snooze listed with its run, got:\n%s", out)
+	}
+	if out := w.MustCLI("show", run.ID).Stdout; !strings.Contains(out, "snoozed   ISSUE-1 until") {
+		t.Fatalf("expected the run to show the snooze its agent set, got:\n%s", out)
+	}
 
 	if out := nextPrecheck(w, handedOff.Add(24*time.Hour), "ISSUE-1", "ISSUE-2", "ISSUE-3"); out != "ISSUE-3\n" {
 		t.Fatalf("expected only the new alert within the snooze, got %q", out)
