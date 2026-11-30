@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts), `runs/`, `jobs/` (one directory per job, for its precheck and command), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -963,14 +963,18 @@ clear of Claude Code's `/schedule` and `/loop`.
   cron, write a shared prompt without naming a tool of this machine
   (that goes to the preprompts), say what to do when there is nothing
   to report, add a precheck when one avoids empty runs, then run `ags
-  validate --json` until it passes and show `ags next`. A session
+  validate --json` until it passes and show `ags next`. A watch's
+  prompt tells its agent to snooze an item it judges noise (`ags
+  snooze`) rather than resolve it at its source, where it would come
+  back at the next occurrence. A session
   dispatched by an inbox action on an `ags:` item hands it to `ags
   action` and follows its output, without recognising labels itself.
 - **`ags-run`**: `ags run --dry-run` to check the prompt and argv, then
   run for real, and report the run status and the command's output.
 - **`ags-doctor`**: answer "why did this job not run": `ags doctor`,
   `ags jobs`, `ags runs --since`, `ags show`, read skip reasons, missed
-  counts and precheck output, propose the fix. Also what the
+  counts and precheck output, active snoozes (`ags snoozes`) for a
+  watch gone silent or looping, propose the fix. Also what the
   « Diagnostiquer » brief loads: fix the cause in a session started
   from the inbox, within the limits of that brief.
 

@@ -108,6 +108,32 @@ Edit the jobs of a project registered with `ags`. The reference is
      new=$(curl -fsS "$FEED" | jq -r '.[].id' | ags seen --ttl 30d) && test -n "$new" && echo "$new"
      ```
 
+   - a watch whose agent may judge an item noise (an error that
+     regresses at each deploy, a flaky alert) must not have it
+     resolved or closed at its source to get rid of it: the next
+     occurrence reopens it and the precheck hands it over again, run
+     after run. Have the prompt tell the agent to snooze it instead,
+     with the exact key the precheck printed:
+
+     ```
+     If an item is noise, do not resolve it at its source: snooze it
+     with `ags snooze {run.id} <key as listed above> --for 7d --reason
+     "<why>"`, adding `--above <n>` (well above the count listed after
+     the key) when the alerts carry one.
+     ```
+
+     `ags seen` then withholds the key until the snooze ends, or until
+     its count reaches the ceiling when the precheck passes counts
+     (`ags seen --counted`, one `<key> <count>` per line, such as the
+     occurrences of an error, printed whole so the agent sees the
+     count). The key must be the item's stable identity (an issue id,
+     never the id and its last event or count): a key that changes
+     when the item recurs is new each time and escapes every snooze.
+     To let an item come back, use `--ttl`, not a changing key. A snooze lives in this machine's state
+     only: a watch that teammates also run on their machines keeps its
+     noise muted at the source instead (an ignore or mute there that
+     lifts on a threshold), since their `ags` never sees the snooze.
+
    A precheck that calls APIs or pages through a feed:
    - when the source is down (a 5xx, a 429, a timeout), exit 75 with
      one line saying which on stdout, never a home-made outage file:
