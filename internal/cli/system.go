@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -36,7 +35,7 @@ commands:
     timeout: 45m
 
 notifications:
-  on: [failed, missed, precheck_error, invalid, unapproved, no_report]
+  on: [failed, missed, precheck_error, invalid, unapproved, no_report, health]
   channels: [desktop]
 `
 
@@ -205,6 +204,7 @@ func (a *App) daemon(args []string) (result, error) {
 type check struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
+	Warn   bool   `json:"warn,omitempty"`
 	Detail string `json:"detail"`
 }
 
@@ -222,36 +222,14 @@ func DaemonAlive(st *state.State, now time.Time) (bool, string) {
 	return true, fmt.Sprintf("pid %d, last tick %s ago", st.Daemon.PID, age)
 }
 
-func brokenPrechecks(store *state.Store, runs []*state.Run, now time.Time) []*state.Run {
-	since := now.Add(-7 * 24 * time.Hour)
-	latest := map[string]*state.Run{}
-	for _, r := range runs {
-		if r.PrecheckRanAt().Before(since) || !store.PrecheckRan(r) {
-			continue
-		}
-		if prev := latest[r.Key()]; prev == nil || r.PrecheckRanAt().After(prev.PrecheckRanAt()) {
-			latest[r.Key()] = r
-		}
+func doctorCheckName(kind string) string {
+	switch kind {
+	case AttentionPrecheckError:
+		return "precheck"
+	case AttentionNoReport:
+		return "report"
 	}
-	var broken []*state.Run
-	for _, r := range latest {
-		if r.Status == state.StatusPrecheckError {
-			broken = append(broken, r)
-		}
-	}
-	sort.Slice(broken, func(i, j int) bool { return broken[i].Key() < broken[j].Key() })
-	return broken
-}
-
-func unreportedRuns(runs []*state.Run, m *config.Machine, now time.Time) []*state.Run {
-	var unreported []*state.Run
-	for _, r := range runs {
-		if r.Unreported(m.ReportWithin(r.Command), now) {
-			unreported = append(unreported, r)
-		}
-	}
-	sort.Slice(unreported, func(i, j int) bool { return unreported[i].ID < unreported[j].ID })
-	return unreported
+	return kind
 }
 
 func (a *App) doctor(args []string) (result, error) {
@@ -332,18 +310,34 @@ func (a *App) doctor(args []string) (result, error) {
 	for key, e := range st.ConfigErrors {
 		add("daemon sees "+key, false, "since %s: %s", e.Since.Local().Format(time.RFC3339), e.Message)
 	}
-	runs, _ := store.ListRuns(state.Filter{})
-	for _, r := range brokenPrechecks(store, runs, a.Now()) {
-		add("precheck "+r.Key(), false, "%s at %s: %s, see ags show %s", r.Status, r.PrecheckRanAt().Local().Format(time.RFC3339), r.Reason, r.ID)
+	at, err := a.collectAttention()
+	if err != nil {
+		add("attention", false, "jobs not checked: %v", err)
 	}
-	for _, r := range unreportedRuns(runs, m, a.Now()) {
-		add("report "+r.Key(), false, "run %s started %s, no ags report after %s, see ags show %s", r.ID, r.StartedAt.Local().Format(time.RFC3339), config.FormatDuration(m.ReportWithin(r.Command)), r.ID)
+	for _, i := range at.Items {
+		switch i.Kind {
+		case AttentionDaemon, AttentionConfig, AttentionUnapproved:
+			continue
+		}
+		detail := i.Kind
+		if i.Since != nil {
+			detail += " since " + i.Since.Local().Format(time.RFC3339)
+		}
+		detail += ": " + i.Detail()
+		if i.Run != "" {
+			detail = "run " + i.Run + ", " + detail
+		}
+		warn := i.Advisory || i.Kind == AttentionMissed || i.Kind == AttentionMachine
+		checks = append(checks, check{Name: doctorCheckName(i.Kind) + " " + i.Where(), OK: warn, Warn: warn, Detail: detail})
 	}
 	var b strings.Builder
 	failed := 0
 	for _, c := range checks {
 		mark := "ok  "
-		if !c.OK {
+		switch {
+		case c.Warn:
+			mark = "warn"
+		case !c.OK:
 			mark = "FAIL"
 			failed++
 		}

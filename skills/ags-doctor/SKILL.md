@@ -10,8 +10,22 @@ Read before concluding; every command accepts `--json`.
 1. `ags doctor --json`: service (LaunchAgent or systemd unit) loaded,
    daemon alive and its last tick, machine config valid, every
    command's program found, every project valid, config errors the
-   daemon sees. A failing check is
-   often the whole answer.
+   daemon sees, then one check per item of `ags attention` (the same
+   derivation as the TUI and the inbox). A failing check is
+   often the whole answer. Health checks name what to look for:
+   - `loop`: the same report `ref` handed off 5 times in 7 days: the
+     precheck does not remember what it already handed over (keep it
+     in `AGS_JOB_STATE_DIR`, or `ags seen`), or the agent cannot fix
+     the item and reports `done` anyway;
+   - `precheck_flaky`: 3 precheck errors in 24 h, hidden behind a later
+     skip: an unstable source (exit 75 for an outage) or a timeout;
+   - `warn` checks (`silent_skip`, `skip_warnings`, `unproductive`,
+     `slow_precheck`) do not fail the command: a skip without reason,
+     skips carrying warnings, mostly `nothing`/`blocked` reports, a
+     precheck near its timeout;
+   - `machine`: the daemon has no `SSH_AUTH_SOCK`, runs an older build
+     than the installed binary (`ags install` restarts it), or finds
+     several `ags` in its `PATH`.
 2. `ags jobs --project <project> --json`: is the job there, `enabled`,
    `approved`, its schedule in words, its timezone and next run.
 3. `ags runs --job <project>/<job> --since 14d --json`: what the daemon
