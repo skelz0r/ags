@@ -476,15 +476,22 @@ func (s *Store) Prune(keep int) error {
 			}
 		}
 		sort.Sort(sort.Reverse(sort.StringSlice(ids)))
-		kept := map[bool]int{}
+		kept := map[string]int{}
 		for _, id := range ids {
 			r, err := readRun(filepath.Join(jobDir, id, "run.json"))
 			if err == nil && !r.Terminal() {
 				continue
 			}
-			ran := err == nil && r.Ran()
-			if kept[ran] < keep {
-				kept[ran]++
+			lot := "skipped"
+			switch {
+			case err != nil:
+			case r.Status == StatusFailed, r.Status == StatusPrecheckError:
+				lot = "error"
+			case r.Ran():
+				lot = "ran"
+			}
+			if kept[lot] < keep {
+				kept[lot]++
 				continue
 			}
 			s.removeRunDir(filepath.Join(jobDir, id))
