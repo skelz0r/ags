@@ -436,6 +436,22 @@ usage.
   "summary", "ref"}}`), streamed: a single document could not be
   read before the command ends. `--no-follow` prints the entries and
   exits. It reads the state only, the daemon is unchanged.
+- `ags seen [--ttl 30d] [key...]`: what a precheck (or a command)
+  has already handled, kept in the job's state through the staged
+  state. It reads the keys (an alert id, an advisory, a URL) from its
+  arguments or, without any, one per line on stdin, prints those the
+  job has not seen yet, once each in their order, and remembers them
+  in `ags-seen.json` of `AGS_STAGED_STATE_DIR` (read from there, else
+  from `AGS_JOB_STATE_DIR`), so they count as seen only once the run
+  went through: a run that fails or errs hands them over again.
+  `--ttl` lets a key come back once that long has passed since it was
+  first seen; without it a key is remembered for good. A key already
+  seen keeps its first date. Refused (exit 2) outside a run, where
+  neither variable is set. Exit 0 whether or not anything is new, 1 on
+  an unreadable file: a precheck tests its output, never its exit
+  code (`new=$(ags seen < ids) && test -n "$new" && echo "$new"`).
+  Prechecks and commands find the `ags` binary of the daemon that
+  started them first in their `PATH`.
 - `ags report <run> --status done|nothing|failed|blocked --summary
   text [--ref r]`: the agent's outcome, written into the run's
   `run.json` and logged in `daemon.log`. `done`: the work is done,

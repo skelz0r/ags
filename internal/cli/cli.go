@@ -107,6 +107,7 @@ func init() {
 		"runs":       {run: (*App).runs, summary: "runs [--project p] [--job j] [--status s] [--since 7d] [--limit n]"},
 		"show":       {run: (*App).show, summary: "show <run>"},
 		"feed":       {run: (*App).feed, summary: "feed [--project p] [--job j] [--since 24h] [--all] [--no-follow]"},
+		"seen":       {run: (*App).seen, summary: "seen [--ttl 30d] [key...]"},
 		"report":     {run: (*App).report, summary: "report <run> --status done|nothing|failed|blocked --summary text [--ref r]"},
 		"pause":      {run: (*App).pause, editing: true, summary: "pause <project[/job]>"},
 		"resume":     {run: (*App).resume, editing: true, summary: "resume <project[/job]>"},
@@ -202,7 +203,7 @@ func (a *App) refuseInsideRun(name string) error {
 	return nil
 }
 
-var commandOrder = []string{"add", "remove", "projects", "validate", "jobs", "next", "run", "runs", "show", "feed", "report", "pause", "resume", "approve", "action", "new", "edit", "delete", "install", "uninstall", "daemon", "doctor", "attention", "completion"}
+var commandOrder = []string{"add", "remove", "projects", "validate", "jobs", "next", "run", "runs", "show", "feed", "report", "seen", "pause", "resume", "approve", "action", "new", "edit", "delete", "install", "uninstall", "daemon", "doctor", "attention", "completion"}
 
 func helpText() string {
 	var b strings.Builder
