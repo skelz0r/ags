@@ -112,7 +112,7 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	}
 	cmd := exec.Command(inv.Argv[0], inv.Argv[1:]...)
 	cmd.Dir = inv.Dir
-	cmd.Env = locale.Ensure(append(os.Environ(), inv.Env...))
+	cmd.Env = withOwnBinary(locale.Ensure(append(os.Environ(), inv.Env...)))
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if inv.Command.Stdin == config.StdinPrompt {
 		cmd.Stdin = strings.NewReader(inv.Stdin)
@@ -191,7 +191,7 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		"AGS_PRECHECK_LOG="+logPath,
 		"AGS_PRECHECK_WARNINGS="+warningsPath,
 	)
-	cmd.Env = locale.Ensure(cmd.Env)
+	cmd.Env = withOwnBinary(locale.Ensure(cmd.Env))
 	cmd.Stdout = multiFile{stdout, log}
 	cmd.Stderr = stderr
 	result := runProcess(ctx, cmd, timeout)
@@ -256,6 +256,20 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 }
 
 const ExitUnavailable = 75
+
+func withOwnBinary(env []string) []string {
+	exe, err := os.Executable()
+	if err != nil || filepath.Base(exe) != "ags" {
+		return env
+	}
+	path := ""
+	for _, kv := range env {
+		if value, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = value
+		}
+	}
+	return append(env, "PATH="+filepath.Dir(exe)+string(os.PathListSeparator)+path)
+}
 
 func (rn *Runner) unavailable(run *state.Run, j *config.Job, stdout, stderr string) {
 	detail := stdout
