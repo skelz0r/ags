@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ type SeenResult struct {
 func (a *App) seen(args []string) (result, error) {
 	f := newFlags("seen")
 	ttlText := f.String("ttl", "", "")
+	counted := f.Bool("counted", false, "")
 	if err := f.parse(args, 0, 1<<20); err != nil {
 		return result{}, err
 	}
@@ -75,6 +77,12 @@ func (a *App) seen(args []string) (result, error) {
 		return result{}, failure(CodeError, "%v", err)
 	}
 
+	for key, s := range snoozed.Keys {
+		if s.CameBack(key, file) {
+			delete(snoozed.Keys, key)
+		}
+	}
+
 	now := a.Now().UTC().Truncate(time.Second)
 	for key, entry := range file.Keys {
 		if entry.Until != nil && !now.Before(*entry.Until) {
@@ -82,25 +90,32 @@ func (a *App) seen(args []string) (result, error) {
 		}
 	}
 	res := SeenResult{New: []string{}}
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
+	for _, line := range keys {
+		line = strings.TrimSpace(line)
+		key, count, err := seenLine(line, *counted)
+		if err != nil {
+			return result{}, err
+		}
 		if key == "" {
 			continue
 		}
 		snooze, isSnoozed := snoozed.Keys[key]
-		if isSnoozed && snooze.ActiveAt(now) {
+		if isSnoozed && snooze.HoldsAt(now, count) {
 			continue
 		}
 		if entry, ok := file.Keys[key]; ok && !(isSnoozed && snooze.Covers(entry)) {
 			continue
 		}
 		entry := seenKey{At: now}
+		if isSnoozed && !entry.At.After(snooze.At) {
+			entry.At = snooze.At.Add(time.Second)
+		}
 		if ttl > 0 {
-			until := now.Add(ttl)
+			until := entry.At.Add(ttl)
 			entry.Until = &until
 		}
 		file.Keys[key] = entry
-		res.New = append(res.New, key)
+		res.New = append(res.New, line)
 	}
 	if err := writeSeen(stagedPath, file); err != nil {
 		return result{}, failure(CodeError, "%v", err)
@@ -145,4 +160,19 @@ func writeSeen(path string, file seenFile) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+func seenLine(line string, counted bool) (string, *int64, error) {
+	if !counted || line == "" {
+		return line, nil, nil
+	}
+	cut := strings.LastIndexAny(line, " \t")
+	if cut < 0 {
+		return "", nil, usageError("--counted: expected \"<key> <count>\", got %q", line)
+	}
+	n, err := strconv.ParseInt(line[cut+1:], 10, 64)
+	if err != nil {
+		return "", nil, usageError("--counted: expected a whole count after the key, got %q", line)
+	}
+	return strings.TrimSpace(line[:cut]), &n, nil
 }
