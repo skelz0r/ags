@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
@@ -73,6 +74,17 @@ func (a *App) action(args []string) (result, error) {
 		view.Brief = diagnoseBrief(key, act, *label, item)
 		repostAfter(store, key, a.Now())
 		return result{data: view, text: view.Brief}, nil
+	case state.ActionResume, state.ActionRaise:
+		closed, err := closeCircuits(store, []*config.Job{t.job}, a.Now(), act.Kind == state.ActionRaise)
+		if err != nil {
+			return result{}, err
+		}
+		repostAfter(store, key, time.Time{})
+		text := "no open circuit on " + act.Job
+		if len(closed) > 0 {
+			text = strings.Join(closed, "\n")
+		}
+		return result{data: view, text: text}, nil
 	case state.ActionRerun:
 		res, err := a.runJob([]string{act.Job})
 		repostAfter(store, key, time.Time{})
@@ -120,4 +132,30 @@ func repostAfter(store *state.Store, key string, posted time.Time) {
 		}
 		return nil
 	})
+}
+
+func closeCircuits(store *state.Store, jobs []*config.Job, now time.Time, raise bool) ([]string, error) {
+	var lines []string
+	err := store.Update(func(st *state.State) error {
+		for _, j := range jobs {
+			c := st.Circuits[j.Key()]
+			if c == nil || !c.Open {
+				continue
+			}
+			if raise && j.MaxHandoffs > 0 {
+				lines = append(lines, fmt.Sprintf("%s takes its ceiling from max_handoffs_per_day: %d in its config, change it there; the circuit stays open", j.Key(), j.MaxHandoffs))
+				continue
+			}
+			c.Open = false
+			if raise {
+				c.Raised = 2 * c.Ceiling
+				lines = append(lines, fmt.Sprintf("closed the circuit of %s, ceiling raised from %d to %d hand-offs a day", j.Key(), c.Ceiling, c.Raised))
+				continue
+			}
+			c.ResumedAt = now
+			lines = append(lines, "closed the circuit of "+j.Key()+", hand-offs counted again from now")
+		}
+		return nil
+	})
+	return lines, err
 }

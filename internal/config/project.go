@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ const (
 
 var jobName = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
-var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "outage_tolerance", "catch_up", "enabled"}
+var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "outage_tolerance", "catch_up", "enabled", "max_handoffs_per_day"}
 
 type field struct {
 	Value string
@@ -71,6 +72,7 @@ type Job struct {
 	CatchUp         time.Duration
 	CatchUpNever    bool
 	Enabled         bool
+	MaxHandoffs     int
 	LocalOverrides  []string
 	Fingerprint     string
 	ApprovalText    string
@@ -487,6 +489,13 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 	}
 	if f, ok := fields["enabled"]; ok {
 		job.Enabled = f.Value == "true"
+	}
+	if f, ok := fields["max_handoffs_per_day"]; ok {
+		if n, err := strconv.Atoi(f.Value); err != nil || n < 1 {
+			issues.add(f.File, f.Line, "job %q: max_handoffs_per_day: expected a positive integer", job.Name)
+		} else {
+			job.MaxHandoffs = n
+		}
 	}
 	if len(issues) > 0 {
 		return nil, issues

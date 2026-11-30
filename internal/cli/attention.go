@@ -27,7 +27,7 @@ const (
 	recentWindow = 24 * time.Hour
 )
 
-var attentionOrder = []string{AttentionDaemon, AttentionConfig, problem.Runaway, problem.Loop, AttentionPrecheckError, problem.PrecheckFlaky, AttentionFailed, AttentionBlocked, AttentionAgentFailed, AttentionNoReport, AttentionMachine, AttentionMissed, AttentionUnapproved,
+var attentionOrder = []string{AttentionDaemon, AttentionConfig, problem.CircuitOpen, problem.Loop, AttentionPrecheckError, problem.PrecheckFlaky, AttentionFailed, AttentionBlocked, AttentionAgentFailed, AttentionNoReport, AttentionMachine, AttentionMissed, AttentionUnapproved,
 	problem.SilentSkip, problem.SkipWarnings, problem.Unproductive, problem.SlowPrecheck}
 
 type AttentionItem struct {
@@ -138,7 +138,7 @@ func (a *App) collectAttention() (Attention, error) {
 			kept = append(kept, r)
 		}
 	}
-	at.Items = append(at.Items, runItems(store, m, kept, now, known, st.Handoffs)...)
+	at.Items = append(at.Items, runItems(store, m, kept, now, known, st)...)
 	at.Recent = recentReports(kept, now)
 
 	rank := map[string]int{}
@@ -162,7 +162,7 @@ func configItem(project string, issue config.Issue, home string) AttentionItem {
 	return AttentionItem{Kind: AttentionConfig, Project: project, Summary: issue.Message, File: paths.Abbreviate(issue.File, home), Line: issue.Line}
 }
 
-func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time, jobs map[string]*config.Job, handoffs map[string]*state.Handoffs) []AttentionItem {
+func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time, jobs map[string]*config.Job, st *state.State) []AttentionItem {
 	byJob := map[string][]*state.Run{}
 	var keys []string
 	for _, r := range runs {
@@ -173,7 +173,7 @@ func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time
 	}
 	var items []AttentionItem
 	for _, key := range keys {
-		for _, p := range problem.Of(store, m, byJob[key], now).With(jobs[key], handoffs[key]).Problems() {
+		for _, p := range problem.Of(store, m, byJob[key], now).With(jobs[key], st.Handoffs[key]).WithCircuit(st.Circuits[key]).Problems() {
 			if p.Recent(now) {
 				items = append(items, problemItem(p, m))
 			}
@@ -227,6 +227,8 @@ func AttentionLabel(kind string) string {
 		return kind
 	case problem.PrecheckFlaky:
 		return "FLAKY"
+	case problem.CircuitOpen:
+		return "CIRCUIT"
 	case problem.SilentSkip:
 		return "silent skip"
 	case problem.SkipWarnings:

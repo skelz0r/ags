@@ -247,11 +247,11 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 	for _, pb := range job.Series() {
 		byKind[pb.Kind] = pb
 	}
-	for _, pb := range problem.Of(d.store, d.machine, recent, now).With(j, st.Handoffs[j.Key()]).Health() {
+	for _, pb := range problem.Of(d.store, d.machine, recent, now).With(j, st.Handoffs[j.Key()]).WithCircuit(st.Circuits[j.Key()]).Health() {
 		byKind[pb.Kind] = pb
 	}
 	for _, kind := range navetteKinds {
-		if !on(kind) && !(healthKinds[kind] && on(eventHealth)) {
+		if kind != problem.CircuitOpen && !on(kind) && !(healthKinds[kind] && on(eventHealth)) {
 			continue
 		}
 		if healthKinds[kind] {
@@ -280,9 +280,9 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 }
 
 var (
-	navetteKinds = []string{problem.PrecheckError, problem.Failed, problem.NoReport, problem.Runaway, problem.Loop, problem.PrecheckFlaky,
+	navetteKinds = []string{problem.CircuitOpen, problem.PrecheckError, problem.Failed, problem.NoReport, problem.Loop, problem.PrecheckFlaky,
 		problem.Missed, problem.SkipWarnings, problem.SilentSkip, problem.SlowPrecheck, problem.Unproductive}
-	healthKinds = map[string]bool{problem.Runaway: true, problem.Loop: true, problem.PrecheckFlaky: true,
+	healthKinds = map[string]bool{problem.CircuitOpen: true, problem.Loop: true, problem.PrecheckFlaky: true,
 		problem.SkipWarnings: true, problem.SilentSkip: true, problem.SlowPrecheck: true, problem.Unproductive: true}
 )
 
@@ -614,6 +614,9 @@ func (d *Daemon) resolution(key string, prev state.NavetteItem) string {
 		return d.failureResolution(key, j)
 	case state.StatusMissed:
 		return "Ran again."
+	}
+	if event == problem.CircuitOpen {
+		return "Coupe-circuit refermé : le job transmet de nouveau."
 	}
 	if healthKinds[event] {
 		return "Plus rien à signaler : le signal n'est plus là."

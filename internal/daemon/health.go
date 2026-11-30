@@ -17,10 +17,8 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	item.Status = navetteWaiting
 	var what, todo string
 	switch pb.Kind {
-	case problem.Runaway:
-		item.Title = key + " s'emballe"
-		what = fmt.Sprintf("**Emballement** : %d transmissions en 24 h, au-dessus de son plafond. Chaque transmission ouvre une session d'agent.", pb.Count)
-		todo = fmt.Sprintf("regarde pourquoi le precheck trouve du travail à chaque run (un item qui revient, un curseur qui n'avance pas) et corrige-le, ou mets le job en pause avec `ags pause %s` le temps de le faire.", key)
+	case problem.CircuitOpen:
+		return circuitCondition(p, j, item, pb)
 	case problem.Loop:
 		item.Title = key + " tourne sur le même item"
 		sig += pb.Ref
@@ -102,4 +100,37 @@ func machineHealthCondition(st *state.State) (navetteCondition, bool) {
 			Description: "Le daemon tourne, mais dans de mauvaises conditions :\n\n" + strings.Join(lines, "\n") + "\n\n`ags doctor` refait ces vérifications. Cet item se ferme tout seul une fois corrigé.",
 		},
 	}, true
+}
+
+const (
+	resumeOption = "Reprendre"
+	raiseOption  = "Relever le plafond"
+)
+
+func circuitCondition(p *config.Project, j *config.Job, item notify.NavetteItem, pb problem.Problem) navetteCondition {
+	key := j.Key()
+	item.Title, item.Status = key+" : coupe-circuit ouvert", navetteWaiting
+	action := func(label, kind string) state.NavetteAction {
+		return state.NavetteAction{Label: label, Kind: kind, Job: key, Fingerprint: j.Fingerprint, Run: pb.Latest().ID}
+	}
+	offered := []state.NavetteAction{action(resumeOption, state.ActionResume)}
+	if j.MaxHandoffs == 0 {
+		offered = append(offered, action(raiseOption, state.ActionRaise))
+	}
+	var actions []state.NavetteAction
+	item.Target, item.Options, actions = dispatchActions(p, append(offered, action(diagnoseOption, state.ActionDiagnose), action("", state.ActionDiagnose)))
+	var b strings.Builder
+	fmt.Fprintf(&b, "**Coupe-circuit ouvert** le %s : le job a atteint son plafond de transmissions sur 24 h. Le daemon lance toujours le precheck, mais ne transmet plus rien : chaque occurrence qui trouve du travail est enregistrée `skipped (circuit open)`, sans valider son état préparé, pour que ce travail soit retrouvé à la reprise.",
+		pb.Since.In(p.Location).Format(timeLayout))
+	fmt.Fprintf(&b, "\n\n**À faire** : comprends pourquoi il s'est emballé (un item qui revient, un precheck qui ne retient pas ce qu'il a transmis), corrige-le, puis `ags resume %s` le referme et recompte à partir de là. Si ce rythme est voulu, fixe `max_handoffs_per_day` dans la config du job.", key)
+	if item.Target != "" {
+		fmt.Fprintf(&b, " Depuis l'inbox : « %s » referme le coupe-circuit ;", resumeOption)
+		if j.MaxHandoffs == 0 {
+			fmt.Fprintf(&b, " « %s » double le plafond et reprend ;", raiseOption)
+		}
+		fmt.Fprintf(&b, " « %s », avec un texte libre si tu veux, lance une session qui cherche la cause.", diagnoseOption)
+	}
+	fmt.Fprintf(&b, "\n\nDétails : `ags runs --job %s`. Cet item se ferme quand le coupe-circuit est refermé.", j.Name)
+	item.Description = b.String()
+	return navetteCondition{event: pb.Kind, item: item, sig: fmt.Sprintf("%s:%d", pb.Kind, pb.Since.Unix()), since: pb.Since, actions: actions}
 }

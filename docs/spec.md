@@ -268,6 +268,7 @@ Fields:
 | `precheck_timeout` | machine `precheck_timeout` | how long the precheck may run before it is killed, at least `1s` (see [Precheck](#precheck)) |
 | `catch_up` | `12h` | how late a missed occurrence may still run, `never` to disable |
 | `enabled` | `true` | |
+| `max_handoffs_per_day` | derived | the job's circuit breaker ceiling: hand-offs allowed over 24 h before the daemon stops handing off; outside the approval, like `enabled` |
 
 Unknown keys are errors. The prompt can use `{project.name}`,
 `{job.name}`, `{run.id}`, `{run.scheduled_for}`, `{run.late_by}` and
@@ -286,7 +287,8 @@ project file and merged into it:
 - `preprompt` is added after the project's;
 - a job that exists in the project file gets its fields replaced key by
   key (`command`, `schedule`, `enabled`, `precheck`,
-  `precheck_timeout`, `outage_tolerance`, `catch_up`, `prompt`);
+  `precheck_timeout`, `outage_tolerance`, `catch_up`,
+  `max_handoffs_per_day`, `prompt`);
 - a job that does not exist there is a personal job and needs a full
   definition.
 
@@ -333,8 +335,9 @@ machine without you seeing it.
 - The fingerprint of a shared job covers what decides what runs: its
   prompt (the content of `prompt_file` included), its precheck, its
   command name and the project preprompt, as written in the versioned
-  file. Schedule, `enabled`, timezone, `catch_up`, `precheck_timeout` and
-  `outage_tolerance` changes need no approval, and
+  file. Schedule, `enabled`, timezone, `catch_up`, `precheck_timeout`,
+  `outage_tolerance` and `max_handoffs_per_day` changes need no
+  approval, and
   neither does a local override of any field.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
@@ -605,16 +608,8 @@ usage.
     expects), file and line;
   - health signals, derived from the same entries, in this order of
     urgency among the kinds above:
-    - `runaway` (before `precheck_error`), for a job with a precheck
-      (without one, each occurrence hands off by design): more
-      hand-offs (runs whose command started) in the last 24 h than the job's ceiling,
-      5 times the median of its hand-offs per day over the 14 days
-      before today, counting only days with one, and at least 20;
-      with fewer than 3 such days the ceiling is 20. The counts live
-      in `state.json` (`handoffs`, per job: per day for 15 days, and
-      the times of the last 24 h), written when a command starts, so
-      they outlive pruned run directories and a runaway cannot raise
-      its own ceiling the same day;
+    - `circuit_open` (first of all, after `config`): the job's circuit
+      breaker is open, see "Circuit breaker" under Schedule semantics;
     - `loop` (before `precheck_error`): 5 hand-offs or more within 7
       days whose reports carry the same `ref`: the precheck hands the
       same item over and over;
@@ -729,6 +724,46 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   returns at once, so overlap after the hand-off is the receiving
   agent's concern.
 - DST: a nonexistent time is skipped, a repeated hour fires once.
+
+### Circuit breaker
+
+A job whose precheck finds work at every occurrence (an item that
+comes back, a cursor that does not move) hands it to a new agent each
+time: on 29/11 a watcher every 5 minutes opened 95 sessions in a day
+on one error report. A job with a precheck therefore has a ceiling of
+hand-offs (runs whose command started, manual ones included) over the
+last 24 h:
+
+- `max_handoffs_per_day` of the job when set; otherwise the ceiling a
+  « Relever le plafond » left (offered only when the job sets no
+  `max_handoffs_per_day`); otherwise 5 times the median of its
+  hand-offs per day over the 14 days before today, counting only days
+  with one, and at least 20 (20 with fewer than 3 such days). The
+  counts live in `state.json` (`handoffs`, per job: per day for 15
+  days, and the times of the last 24 h), written when a command
+  starts: they outlive pruned run directories, and a runaway cannot
+  raise its own ceiling the same day.
+- When a scheduled occurrence is due and the count has reached the
+  ceiling, the circuit opens (`state.json`, `circuits`, logged in
+  `daemon.log`). It stays open until you close it, however the count
+  moves: a job that loops would otherwise hand off up to its ceiling
+  every day.
+- While it is open the daemon still runs the precheck: nothing to do
+  is a normal skip; work found records `skipped` (`circuit open`),
+  folded like any skip, and its staged state is discarded rather
+  than promoted, so the work is found again after the resume. The
+  command does not run. `ags run` is never held.
+- `ags resume <project/job>` closes it and counts hand-offs from that
+  moment. From the inbox, the item (`waiting`, « coupe-circuit
+  ouvert ») offers « Reprendre » (the same), « Relever le plafond »
+  (doubles the ceiling, kept for the job until a
+  `max_handoffs_per_day` replaces it, and closes it) and
+  « Diagnostiquer ».
+- A job without precheck has no circuit breaker: every occurrence
+  hands off by design.
+- Its inbox item is posted whenever the `navette` channel is on,
+  whatever `notifications.on` lists: a job that stopped handing off
+  must never go unseen.
 
 ## Precheck
 
@@ -880,10 +915,11 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     config error, key `ags:<project>:@config` (`ags:machine:@config`,
     `ags:registry:@config`); one for the daemon's health,
     `ags:machine:@health`. A job's problem is, first that applies:
-    `unapproved`; then, read as `ags attention` reads a job's entries
+    `unapproved`; then an open circuit (`circuit_open`); then, read as
+    `ags attention` reads a job's entries
     (same series, same order, same counts), its `precheck_error`
     series, its `failed` series, a succeeded hand-off without report
-    past `report_within`, `runaway`, `loop`, `precheck_flaky`, its
+    past `report_within`, `loop`, `precheck_flaky`, its
     `missed` series, then the advisory signals (`skip_warnings`,
     `silent_skip`, `slow_precheck`, `unproductive`). Unlike `ags attention`,
     any hand-off in the window counts, even before a later settled
@@ -954,12 +990,14 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   - Actions by local table: only a label goes through the navette
     server, never a command. When an item is posted with options, the
     daemon records in `state.json` (`navette.<key>.actions`) what each
-    label does (`approve` or `iterate`), with the job and its full
+    label does (`approve`, `iterate`, `rerun`, `diagnose`, and on a
+    circuit item `resume` or `raise`), with the job and its full
     fingerprint, and what a free text does (the entry without label).
     The dispatched session runs `ags action <key> --label '<label>'`
     (or `--free-text`), which carries out that entry and nothing else:
     approve the recorded fingerprint, then tell the session to close
-    its tab (nothing is left for it to do), or print the brief of an
+    its tab (nothing is left for it to do), close the job's circuit
+    (with its ceiling doubled for `raise`), or print the brief of an
     iteration, which edits the shared `.ags.yml` only, never
     `.ags.local.yml`, whose overrides run without approval. A forged
     or outdated label, an item already closed, a job changed since the
@@ -1117,7 +1155,8 @@ directory.
   applied by the tool.
 - Event triggers, remote machines, Windows.
 - Jitter, global concurrency tuning, quota-aware scheduling, waking the
-  machine.
+  machine. A per-job ceiling on hand-offs is in scope: the circuit
+  breaker stops a job that loops, it does not schedule around quotas.
 - A herdr plugin (board, run-now action): later, on top of the CLI.
 - Any personal dispatcher or hand-off script: it is a command like any
   other, maintained outside this project.

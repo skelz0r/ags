@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	Runaway       = "runaway"
 	Loop          = "loop"
 	PrecheckFlaky = "precheck_flaky"
 	SilentSkip    = "silent_skip"
@@ -45,7 +44,7 @@ const (
 
 var (
 	Advisory = map[string]bool{SilentSkip: true, SkipWarnings: true, Unproductive: true, SlowPrecheck: true}
-	health   = map[string]bool{Runaway: true, Loop: true, PrecheckFlaky: true, SilentSkip: true, SkipWarnings: true, Unproductive: true, SlowPrecheck: true}
+	health   = map[string]bool{CircuitOpen: true, Loop: true, PrecheckFlaky: true, SilentSkip: true, SkipWarnings: true, Unproductive: true, SlowPrecheck: true}
 )
 
 func (j Job) With(cfg *config.Job, handoffs *state.Handoffs) Job {
@@ -55,7 +54,7 @@ func (j Job) With(cfg *config.Job, handoffs *state.Handoffs) Job {
 
 func (j Job) Health() []Problem {
 	var found []Problem
-	for _, derive := range []func() (Problem, bool){j.runaway, j.loop, j.precheckFlaky, j.silentSkip, j.skipWarnings, j.unproductive, j.slowPrecheck} {
+	for _, derive := range []func() (Problem, bool){j.circuitOpen, j.loop, j.precheckFlaky, j.silentSkip, j.skipWarnings, j.unproductive, j.slowPrecheck} {
 		if p, ok := derive(); ok {
 			found = append(found, p)
 		}
@@ -78,28 +77,6 @@ func median(sorted []int) float64 {
 		return float64(sorted[n/2])
 	}
 	return float64(sorted[n/2-1]+sorted[n/2]) / 2
-}
-
-func (j Job) runaway() (Problem, bool) {
-	if j.handoffs == nil || j.config == nil || j.config.Precheck == "" {
-		return Problem{}, false
-	}
-	count := j.handoffs.Within(j.now, time.Time{})
-	ceiling, baseline := Ceiling(j.handoffs, j.now)
-	if count <= ceiling {
-		return Problem{}, false
-	}
-	recent := j.handoffs.Recent
-	detail := fmt.Sprintf("%d hand-offs in 24h, ceiling %d", count, ceiling)
-	if baseline > 0 {
-		detail += fmt.Sprintf(" (%d x its daily median of %g)", RunawayFactor, baseline)
-	}
-	p := Problem{Kind: Runaway, Count: count, Since: recent[0], Last: recent[len(recent)-1], Detail: detail}
-	p.Runs = j.handedOff(j.now.Add(-state.HandoffRecent))
-	if len(p.Runs) == 0 && len(j.history) > 0 {
-		p.Runs = j.history[:1]
-	}
-	return p, len(p.Runs) > 0
 }
 
 func (j Job) handedOff(since time.Time) []*state.Run {
@@ -251,7 +228,7 @@ func PrecheckDuration(r *state.Run) (time.Duration, bool) {
 	switch {
 	case r.CommandAt != nil:
 		return r.CommandAt.Sub(*r.StartedAt), true
-	case r.EndedAt != nil && (r.Status == state.StatusPrecheckError || NothingToDo(r)):
+	case r.EndedAt != nil && (r.Status == state.StatusPrecheckError || NothingToDo(r) || r.Reason == state.ReasonCircuit):
 		return r.EndedAt.Sub(*r.StartedAt), true
 	}
 	return 0, false

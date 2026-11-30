@@ -52,14 +52,14 @@ func (a *App) writeEdits(t *target, edits map[string]config.Edit, order []string
 	return p, nil
 }
 
-func (a *App) setEnabled(args []string, name string, enabled bool) (result, error) {
+func (a *App) setEnabled(args []string, name string, enabled bool) (result, []*config.Job, error) {
 	f := newFlags(name)
 	if err := f.parse(args, 1, 1); err != nil {
-		return result{}, err
+		return result{}, nil, err
 	}
 	t, err := a.resolve(f.positional[0], false)
 	if err != nil {
-		return result{}, err
+		return result{}, nil, err
 	}
 	jobs := t.project.Jobs
 	if t.job != nil {
@@ -72,7 +72,7 @@ func (a *App) setEnabled(args []string, name string, enabled bool) (result, erro
 			continue
 		}
 		if _, err := a.writeEdit(t, t.project.LocalFile, config.SetJobField(j.Name, "enabled", value)); err != nil {
-			return result{}, err
+			return result{}, nil, err
 		}
 		changed = append(changed, j.Key())
 	}
@@ -84,11 +84,31 @@ func (a *App) setEnabled(args []string, name string, enabled bool) (result, erro
 	if changed == nil {
 		changed = []string{}
 	}
-	return result{data: map[string]any{verb: changed}, text: text}, nil
+	return result{data: map[string]any{verb: changed}, text: text}, jobs, nil
 }
 
-func (a *App) pause(args []string) (result, error)  { return a.setEnabled(args, "pause", false) }
-func (a *App) resume(args []string) (result, error) { return a.setEnabled(args, "resume", true) }
+func (a *App) pause(args []string) (result, error) {
+	res, _, err := a.setEnabled(args, "pause", false)
+	return res, err
+}
+func (a *App) resume(args []string) (result, error) {
+	res, jobs, err := a.setEnabled(args, "resume", true)
+	if err != nil {
+		return res, err
+	}
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
+	}
+	closed, err := closeCircuits(store, jobs, a.Now(), false)
+	if err != nil {
+		return result{}, err
+	}
+	if len(closed) > 0 {
+		res.text = strings.TrimPrefix(res.text+"\n"+strings.Join(closed, "\n"), "nothing to do\n")
+	}
+	return res, nil
+}
 
 type approvalView struct {
 	Job         string `json:"job"`

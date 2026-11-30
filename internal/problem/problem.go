@@ -49,6 +49,7 @@ type Job struct {
 	now      time.Time
 	config   *config.Job
 	handoffs *state.Handoffs
+	circuit  *state.Circuit
 }
 
 func Of(store *state.Store, m *config.Machine, runs []*state.Run, now time.Time) Job {
