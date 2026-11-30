@@ -119,7 +119,7 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	}
 	commandAt := rn.Now()
 	run.CommandAt = &commandAt
-	result := runProcess(ctx, cmd, inv.Command.Timeout)
+	result := runProcess(ctx, cmd, inv.Command.Timeout, func() { rn.Store.CountHandoff(run, commandAt) })
 	stdout.Close()
 	stderr.Close()
 	run.StderrTail = tail(filepath.Join(rn.Store.RunDir(run), "stderr"), tailBytes, tailLines)
@@ -194,7 +194,7 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 	cmd.Env = withOwnBinary(locale.Ensure(cmd.Env))
 	cmd.Stdout = multiFile{stdout, log}
 	cmd.Stderr = stderr
-	result := runProcess(ctx, cmd, timeout)
+	result := runProcess(ctx, cmd, timeout, nil)
 	run.PrecheckSeconds = time.Since(started).Round(time.Millisecond).Seconds()
 	stdout.Close()
 	stderr.Close()
@@ -391,11 +391,14 @@ type processResult struct {
 	startErr    error
 }
 
-func runProcess(ctx context.Context, cmd *exec.Cmd, timeout time.Duration) processResult {
+func runProcess(ctx context.Context, cmd *exec.Cmd, timeout time.Duration, started func()) processResult {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = killGrace
 	if err := cmd.Start(); err != nil {
 		return processResult{startErr: err}
+	}
+	if started != nil {
+		started()
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

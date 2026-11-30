@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/skelz0r/ags/internal/buildinfo"
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/paths"
 	"github.com/skelz0r/ags/internal/runner"
@@ -127,6 +128,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	started := d.opts.Now()
 	d.store.Update(func(st *state.State) error {
 		st.Daemon.PID, st.Daemon.StartedAt = os.Getpid(), started
+		st.Daemon.Executable, st.Daemon.Revision, st.Daemon.Env = buildinfo.Executable(), buildinfo.Revision(), buildinfo.Env(os.Getenv)
+		st.Daemon.BuiltAt = buildinfo.ModTime(st.Daemon.Executable)
 		return nil
 	})
 	d.logf("daemon started, pid %d", os.Getpid())
