@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -80,6 +82,9 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	}
 	if err := os.MkdirAll(rc.StagedStateDir, 0o700); err != nil {
 		return rn.fail(run, "staged state directory: "+err.Error())
+	}
+	if j.Precheck == "" {
+		rn.outageOver(run)
 	}
 	if j.Precheck != "" && !req.SkipPrecheck {
 		output, ok := rn.precheck(ctx, p, j, run, rc)
@@ -211,6 +216,9 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		run.PrecheckFound = strings.TrimSpace(string(out)) != ""
 	}
 
+	if result.startErr == nil && !result.interrupted && (result.timedOut || *result.exitCode != ExitUnavailable) {
+		rn.outageOver(run)
+	}
 	switch {
 	case result.startErr != nil:
 		run.Status, run.Reason = state.StatusPrecheckError, "start: "+result.startErr.Error()
@@ -226,6 +234,8 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		run.Status, run.Reason = state.StatusPrecheckError, fmt.Sprintf("precheck output over %d KiB, the limit of %s", state.OutputLimit/1024, config.PrecheckOutputPlaceholder)
 	case *result.exitCode == 0:
 		return strings.TrimRight(string(out), "\r\n"), true
+	case *result.exitCode == ExitUnavailable:
+		rn.unavailable(run, j, firstLine(string(out)), firstLine(string(errOut)))
 	case *result.exitCode == 1 && !wroteStderr:
 		run.Status = state.StatusSkipped
 		run.Reason = state.ReasonPrecheck
@@ -243,6 +253,53 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		run.PrecheckTail = logTail
 	}
 	return "", false
+}
+
+const ExitUnavailable = 75
+
+func (rn *Runner) unavailable(run *state.Run, j *config.Job, stdout, stderr string) {
+	detail := stdout
+	if detail == "" {
+		detail = stderr
+	}
+	since := rn.Now()
+	precheck := precheckFingerprint(j)
+	err := rn.Store.Update(func(st *state.State) error {
+		if outage, ok := st.Unavailable[run.Key()]; ok && outage.Precheck == precheck {
+			since = outage.Since
+		} else {
+			st.Unavailable[run.Key()] = state.Outage{Since: since, Precheck: precheck}
+		}
+		return nil
+	})
+	if err != nil {
+		run.Status, run.Reason = state.StatusPrecheckError, "precheck unavailable, outage start not saved: "+err.Error()
+	} else if lasted := rn.Now().Sub(since); lasted >= j.OutageTolerance {
+		run.Status = state.StatusPrecheckError
+		run.Reason = fmt.Sprintf("precheck unavailable for %s", config.FormatDuration(lasted))
+	} else {
+		run.Status, run.Reason = state.StatusSkipped, state.ReasonUnavailable
+	}
+	if detail != "" {
+		run.Reason += ": " + detail
+	}
+}
+
+func precheckFingerprint(j *config.Job) string {
+	sum := sha256.Sum256([]byte(j.Precheck))
+	return hex.EncodeToString(sum[:6])
+}
+
+func (rn *Runner) outageOver(run *state.Run) {
+	if st, err := rn.Store.Read(); err == nil {
+		if _, ok := st.Unavailable[run.Key()]; !ok {
+			return
+		}
+	}
+	rn.Store.Update(func(st *state.State) error {
+		delete(st.Unavailable, run.Key())
+		return nil
+	})
 }
 
 func readHead(path string, limit int64) ([]byte, error) {
@@ -287,7 +344,7 @@ func (rn *Runner) settleStagedState(run *state.Run) {
 		os.Remove(staged)
 		return
 	}
-	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped {
+	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() {
 		run.StagedState = state.StagedDiscarded
 		return
 	}

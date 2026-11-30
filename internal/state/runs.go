@@ -27,6 +27,7 @@ const (
 	StatusMissed        = "missed"
 
 	ReasonPrecheck    = "precheck"
+	ReasonUnavailable = "unavailable"
 	ReasonOverlap     = "overlap"
 	ReasonPaused      = "paused"
 	ReasonUnapproved  = "unapproved"
@@ -141,9 +142,14 @@ func (r *Run) LastScheduled() time.Time {
 }
 
 func (r *Run) repeats(prev *Run) bool {
-	return r.Status == StatusSkipped && prev.Status == r.Status && prev.Reason == r.Reason &&
+	sameReason := prev.Reason == r.Reason || r.Unavailable() && prev.Unavailable()
+	return r.Status == StatusSkipped && prev.Status == r.Status && sameReason &&
 		(len(prev.Warnings) > 0) == (len(r.Warnings) > 0) &&
 		r.Trigger != TriggerManual && prev.Trigger != TriggerManual
+}
+
+func (r *Run) Unavailable() bool {
+	return r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonUnavailable)
 }
 
 func (r *Run) Key() string { return r.Project + "/" + r.Job }

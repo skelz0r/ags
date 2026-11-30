@@ -63,6 +63,11 @@ func (n NavetteItem) Action(label string) (NavetteAction, bool) {
 	return NavetteAction{}, false
 }
 
+type Outage struct {
+	Since    time.Time `json:"since"`
+	Precheck string    `json:"precheck"`
+}
+
 type State struct {
 	Cursors         map[string]time.Time   `json:"cursors"`
 	CursorSchedules map[string]string      `json:"cursor_schedules"`
@@ -71,6 +76,7 @@ type State struct {
 	Notified        map[string]string      `json:"notified"`
 	ConfigErrors    map[string]ConfigError `json:"config_errors"`
 	Navette         map[string]NavetteItem `json:"navette,omitempty"`
+	Unavailable     map[string]Outage      `json:"unavailable,omitempty"`
 	Daemon          Daemon                 `json:"daemon"`
 	LastPrune       time.Time              `json:"last_prune"`
 }
@@ -96,6 +102,9 @@ func (s *State) init() {
 	}
 	if s.Navette == nil {
 		s.Navette = map[string]NavetteItem{}
+	}
+	if s.Unavailable == nil {
+		s.Unavailable = map[string]Outage{}
 	}
 }
 
