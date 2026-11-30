@@ -28,7 +28,7 @@ const (
 
 var jobName = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
-var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "catch_up", "enabled"}
+var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "catch_up", "enabled"}
 
 type field struct {
 	Value string
@@ -53,23 +53,24 @@ type rawFile struct {
 }
 
 type Job struct {
-	Project        string
-	Name           string
-	Origin         string
-	File           string
-	Line           int
-	ScheduleExpr   string
-	Schedule       *schedule.Schedule
-	Prompt         string
-	PromptFile     string
-	CommandName    string
-	Precheck       string
-	CatchUp        time.Duration
-	CatchUpNever   bool
-	Enabled        bool
-	LocalOverrides []string
-	Fingerprint    string
-	ApprovalText   string
+	Project         string
+	Name            string
+	Origin          string
+	File            string
+	Line            int
+	ScheduleExpr    string
+	Schedule        *schedule.Schedule
+	Prompt          string
+	PromptFile      string
+	CommandName     string
+	Precheck        string
+	PrecheckTimeout time.Duration
+	CatchUp         time.Duration
+	CatchUpNever    bool
+	Enabled         bool
+	LocalOverrides  []string
+	Fingerprint     string
+	ApprovalText    string
 }
 
 func (j *Job) Key() string { return j.Project + "/" + j.Name }
@@ -446,6 +447,19 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 		p.Warnings.add(fieldFile(promptKey), line(promptKey), "job %q: the prompt uses %s but the job has no precheck: it is replaced by nothing", job.Name, PrecheckOutputPlaceholder)
 	}
 
+	if f, ok := fields["precheck_timeout"]; ok {
+		if d, err := ParseDuration(f.Value); err != nil {
+			issues.add(f.File, f.Line, "job %q: precheck_timeout: %v", job.Name, err)
+		} else if d < time.Second {
+			issues.add(f.File, f.Line, "job %q: precheck_timeout: at least 1s", job.Name)
+		} else {
+			job.PrecheckTimeout = d
+		}
+		if job.Precheck == "" {
+			p.Warnings.add(f.File, f.Line, "job %q: precheck_timeout is set but the job has no precheck", job.Name)
+		}
+	}
+
 	if f, ok := fields["catch_up"]; ok {
 		if f.Value == "never" {
 			job.CatchUpNever = true
@@ -516,4 +530,11 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func (j *Job) EffectivePrecheckTimeout(m *Machine) time.Duration {
+	if j.PrecheckTimeout > 0 {
+		return j.PrecheckTimeout
+	}
+	return m.PrecheckTimeout
 }

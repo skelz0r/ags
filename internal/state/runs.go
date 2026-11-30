@@ -54,31 +54,33 @@ const (
 )
 
 type Run struct {
-	ID            string     `json:"id"`
-	Project       string     `json:"project"`
-	Job           string     `json:"job"`
-	Trigger       string     `json:"trigger,omitempty"`
-	Status        string     `json:"status"`
-	Reason        string     `json:"reason,omitempty"`
-	ScheduledFor  time.Time  `json:"scheduled_for"`
-	LateBySeconds int64      `json:"late_by_seconds"`
-	MissedCount   int        `json:"missed_count,omitempty"`
-	MissedLast    *time.Time `json:"missed_last,omitempty"`
-	SkippedCount  int        `json:"skipped_count,omitempty"`
-	SkippedLast   *time.Time `json:"skipped_last,omitempty"`
-	StartedAt     *time.Time `json:"started_at,omitempty"`
-	EndedAt       *time.Time `json:"ended_at,omitempty"`
-	Command       string     `json:"command,omitempty"`
-	Argv          []string   `json:"argv,omitempty"`
-	ExitCode      *int       `json:"exit_code,omitempty"`
-	OwnerPID      int        `json:"owner_pid,omitempty"`
-	AwaitsReport  bool       `json:"awaits_report,omitempty"`
-	Report        *Report    `json:"report,omitempty"`
-	PrecheckFound bool       `json:"precheck_found,omitempty"`
-	StagedState   string     `json:"staged_state,omitempty"`
-	StderrTail    string     `json:"stderr_tail,omitempty"`
-	PrecheckTail  string     `json:"precheck_tail,omitempty"`
-	CommandAt     *time.Time `json:"command_started_at,omitempty"`
+	ID              string     `json:"id"`
+	Project         string     `json:"project"`
+	Job             string     `json:"job"`
+	Trigger         string     `json:"trigger,omitempty"`
+	Status          string     `json:"status"`
+	Reason          string     `json:"reason,omitempty"`
+	ScheduledFor    time.Time  `json:"scheduled_for"`
+	LateBySeconds   int64      `json:"late_by_seconds"`
+	MissedCount     int        `json:"missed_count,omitempty"`
+	MissedLast      *time.Time `json:"missed_last,omitempty"`
+	SkippedCount    int        `json:"skipped_count,omitempty"`
+	SkippedLast     *time.Time `json:"skipped_last,omitempty"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	EndedAt         *time.Time `json:"ended_at,omitempty"`
+	Command         string     `json:"command,omitempty"`
+	Argv            []string   `json:"argv,omitempty"`
+	ExitCode        *int       `json:"exit_code,omitempty"`
+	OwnerPID        int        `json:"owner_pid,omitempty"`
+	AwaitsReport    bool       `json:"awaits_report,omitempty"`
+	Report          *Report    `json:"report,omitempty"`
+	PrecheckFound   bool       `json:"precheck_found,omitempty"`
+	PrecheckSeconds float64    `json:"precheck_seconds,omitempty"`
+	Warnings        []string   `json:"warnings,omitempty"`
+	StagedState     string     `json:"staged_state,omitempty"`
+	StderrTail      string     `json:"stderr_tail,omitempty"`
+	PrecheckTail    string     `json:"precheck_tail,omitempty"`
+	CommandAt       *time.Time `json:"command_started_at,omitempty"`
 }
 
 type Report struct {
@@ -140,6 +142,7 @@ func (r *Run) LastScheduled() time.Time {
 
 func (r *Run) repeats(prev *Run) bool {
 	return r.Status == StatusSkipped && prev.Status == r.Status && prev.Reason == r.Reason &&
+		(len(prev.Warnings) > 0) == (len(r.Warnings) > 0) &&
 		r.Trigger != TriggerManual && prev.Trigger != TriggerManual
 }
 
@@ -187,6 +190,8 @@ func (s *Store) Record(r *Run) (*Run, error) {
 	prev.SkippedCount = max(prev.SkippedCount, 1) + 1
 	last := r.ScheduledFor
 	prev.SkippedLast = &last
+	prev.PrecheckSeconds = r.PrecheckSeconds
+	prev.Warnings = r.Warnings
 	if err := s.writeRun(prev, false); err != nil {
 		return r, s.save(r, prev)
 	}

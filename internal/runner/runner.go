@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -149,13 +150,20 @@ func (rn *Runner) precheck(ctx context.Context, p *config.Project, j *config.Job
 }
 
 func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.Job, run *state.Run, rc config.RunContext) (string, bool) {
-	logPath := filepath.Join(rn.Store.RunDir(run), "precheck.log")
+	runDir := rn.Store.RunDir(run)
+	logPath := filepath.Join(runDir, "precheck.log")
+	warningsPath := filepath.Join(runDir, "precheck.warnings")
 	stdoutPath, stderrPath := logPath+".stdout", logPath+".stderr"
 	defer os.Remove(stdoutPath)
 	defer os.Remove(stderrPath)
-	var files [3]*os.File
-	for i, path := range []string{logPath, stdoutPath, stderrPath} {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	defer os.Remove(warningsPath)
+	var files [4]*os.File
+	for i, path := range []string{logPath, stdoutPath, stderrPath, warningsPath} {
+		flags := os.O_CREATE | os.O_TRUNC | os.O_WRONLY
+		if path == logPath {
+			flags |= os.O_APPEND
+		}
+		f, err := os.OpenFile(path, flags, 0o600)
 		if err != nil {
 			for _, opened := range files[:i] {
 				opened.Close()
@@ -165,20 +173,34 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 		}
 		files[i] = f
 	}
+	files[3].Close()
 	log, stdout, stderr := files[0], files[1], files[2]
+	timeout := j.EffectivePrecheckTimeout(rn.Machine)
+	started := time.Now()
 	cmd := exec.Command("/bin/sh", "-c", j.Precheck)
 	cmd.Dir = p.Dir
 	cmd.Env = append(os.Environ(), config.RunEnv(p, j, rc)...)
+	cmd.Env = append(cmd.Env,
+		"AGS_PRECHECK_DEADLINE="+strconv.FormatInt(started.Add(timeout).Unix(), 10),
+		"AGS_PRECHECK_LOG="+logPath,
+		"AGS_PRECHECK_WARNINGS="+warningsPath,
+	)
 	cmd.Stdout = multiFile{stdout, log}
 	cmd.Stderr = stderr
-	result := runProcess(ctx, cmd, rn.Machine.PrecheckTimeout)
+	result := runProcess(ctx, cmd, timeout)
+	run.PrecheckSeconds = time.Since(started).Round(time.Millisecond).Seconds()
 	stdout.Close()
 	stderr.Close()
+	run.Warnings = warningLines(warningsPath)
 	wroteStderr := true
 	if info, err := os.Stat(stderrPath); err == nil {
 		wroteStderr = info.Size() > 0
 	}
+	logTail := precheckTail(logPath, stderrPath)
 	errOut, _ := readHead(stderrPath, state.OutputLimit)
+	if len(errOut) > 0 && !endsWithNewline(logPath) {
+		log.Write([]byte("\n"))
+	}
 	log.Write(errOut)
 	log.Close()
 	out, readErr := readHead(stdoutPath, state.OutputLimit+1)
@@ -193,7 +215,7 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 	case result.interrupted:
 		run.Status, run.Reason = state.StatusFailed, state.ReasonInterrupted
 	case result.timedOut:
-		run.Status, run.Reason = state.StatusPrecheckError, fmt.Sprintf("precheck timeout after %s", rn.Machine.PrecheckTimeout)
+		run.Status, run.Reason = state.StatusPrecheckError, fmt.Sprintf("precheck timeout after %s", timeout)
 	case *result.exitCode == 0 && !strings.Contains(j.Prompt, config.PrecheckOutputPlaceholder):
 		return "", true
 	case *result.exitCode == 0 && readErr != nil:
@@ -216,7 +238,7 @@ func (rn *Runner) runPrecheck(ctx context.Context, p *config.Project, j *config.
 	}
 	run.ExitCode = result.exitCode
 	if run.Status == state.StatusPrecheckError {
-		run.PrecheckTail = precheckTail(stdoutPath, stderrPath)
+		run.PrecheckTail = logTail
 	}
 	return "", false
 }
@@ -377,10 +399,12 @@ const (
 	tailLineRunes     = 200
 	precheckTailBytes = 2000
 	precheckTailLines = 20
+	warningsBytes     = state.OutputLimit
+	warningsLines     = 20
 )
 
-func precheckTail(stdoutPath, stderrPath string) string {
-	lines := append(tailLinesOf(stdoutPath, precheckTailBytes), tailLinesOf(stderrPath, precheckTailBytes)...)
+func precheckTail(logPath, stderrPath string) string {
+	lines := append(tailLinesOf(logPath, precheckTailBytes), tailLinesOf(stderrPath, precheckTailBytes)...)
 	size := 0
 	for i := len(lines) - 1; i >= 0; i-- {
 		size += len(lines[i]) + 1
@@ -390,6 +414,20 @@ func precheckTail(stdoutPath, stderrPath string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func warningLines(path string) []string {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return []string{"ags: the warnings file was removed or replaced, its warnings are lost"}
+	}
+	lines := tailLinesOf(path, warningsBytes)
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	if len(lines) > warningsLines {
+		lines = lines[len(lines)-warningsLines:]
+	}
+	return lines
 }
 
 func tail(path string, maxBytes int64, maxLines int) string {
@@ -457,4 +495,19 @@ func (m multiFile) Write(b []byte) (int, error) {
 		}
 	}
 	return len(b), nil
+}
+
+func endsWithNewline(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	last := make([]byte, 1)
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return true
+	}
+	_, err = f.ReadAt(last, info.Size()-1)
+	return err != nil || last[0] == '\n'
 }
