@@ -15,7 +15,8 @@ Edit the jobs of a project registered with `ags`. The reference is
   prompt, precheck or command name changes.
 - `<project>/.ags.local.yml`: gitignored, personal. Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
-  `precheck_timeout`, `outage_tolerance`, `catch_up`, `prompt`) and holds personal jobs, which need a full
+  `precheck_timeout`, `outage_tolerance`, `catch_up`,
+  `max_handoffs_per_day`, `prompt`) and holds personal jobs, which need a full
   definition (`schedule` and `prompt` or `prompt_file`).
 - `~/.config/ags/config.yml`: the machine's commands and preprompt.
   Never write it from this skill; only read it to know the command

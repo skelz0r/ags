@@ -33,6 +33,7 @@ const (
 	ReasonUnapproved  = "unapproved"
 	ReasonInterrupted = "interrupted"
 	ReasonTimeout     = "timeout"
+	ReasonCircuit     = "circuit open"
 
 	ReportDone    = "done"
 	ReportNothing = "nothing"
@@ -520,7 +521,8 @@ func ProcessAlive(pid int) bool {
 
 func (s *Store) PrecheckRan(r *Run) bool {
 	switch {
-	case r.Status == StatusPrecheckError, r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonPrecheck):
+	case r.Status == StatusPrecheckError, r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonPrecheck),
+		r.Status == StatusSkipped && r.Reason == ReasonCircuit:
 		return true
 	case r.Status == StatusSucceeded, r.Status == StatusFailed:
 		_, err := os.Stat(filepath.Join(s.RunDir(r), "precheck.log"))

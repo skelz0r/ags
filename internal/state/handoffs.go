@@ -81,3 +81,12 @@ func (s *Store) CountHandoff(r *Run, at time.Time) error {
 		return nil
 	})
 }
+
+type Circuit struct {
+	Open      bool      `json:"open"`
+	OpenedAt  time.Time `json:"opened_at,omitempty"`
+	Ceiling   int       `json:"ceiling,omitempty"`
+	Count     int       `json:"count,omitempty"`
+	Raised    int       `json:"raised,omitempty"`
+	ResumedAt time.Time `json:"resumed_at,omitempty"`
+}

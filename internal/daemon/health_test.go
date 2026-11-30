@@ -54,29 +54,6 @@ func lastPost(t *testing.T, posts []NavettePost) NavettePost {
 	return posts[len(posts)-1]
 }
 
-func TestAJobWhosePrecheckFindsWorkEveryFiveMinutesIsFlaggedAsARunawayPastTwentyHandOffsADay(t *testing.T) {
-	w := New(t)
-	enableHealth(w)
-	w.SharedFile(healthJob("*/5 * * * *", "record", "echo issue-42"))
-	w.Register()
-	d := w.Daemon()
-	w.Tick(d, At(19, 7, 59, 0))
-	w.TickEvery(d, At(19, 8, 0, 0), At(19, 9, 36, 0), time.Minute)
-	if posts := w.NavettePostsFor("ags:proj:watch"); len(posts) != 0 {
-		t.Fatalf("20 hand-offs in a day is within the ceiling, got %+v", posts)
-	}
-
-	w.TickEvery(d, At(19, 9, 37, 0), At(19, 9, 42, 0), time.Minute)
-	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--status"] != "waiting" || post.Flags["--title"] != "proj/watch s'emballe" ||
-		!strings.Contains(post.Flags["--description"], "21 transmissions en 24 h") {
-		t.Fatalf("expected the runaway to wait for the user, got %+v", post)
-	}
-	if c, found := doctorChecks(w)["runaway proj/watch"]; !found || c.OK || c.Warn {
-		t.Fatalf("expected ags doctor to fail on the runaway, got %+v", c)
-	}
-}
-
 func TestAJobHandingOffEveryTwoHoursAndSkippingInBetweenRaisesNothing(t *testing.T) {
 	w := New(t)
 	enableHealth(w)

@@ -48,6 +48,8 @@ const (
 	ActionIterate  = "iterate"
 	ActionRerun    = "rerun"
 	ActionDiagnose = "diagnose"
+	ActionResume   = "resume"
+	ActionRaise    = "raise"
 )
 
 type NavetteAction struct {
@@ -82,6 +84,7 @@ type State struct {
 	Navette         map[string]NavetteItem `json:"navette,omitempty"`
 	Unavailable     map[string]Outage      `json:"unavailable,omitempty"`
 	Handoffs        map[string]*Handoffs   `json:"handoffs,omitempty"`
+	Circuits        map[string]*Circuit    `json:"circuits,omitempty"`
 	Daemon          Daemon                 `json:"daemon"`
 	LastPrune       time.Time              `json:"last_prune"`
 }
@@ -113,6 +116,9 @@ func (s *State) init() {
 	}
 	if s.Handoffs == nil {
 		s.Handoffs = map[string]*Handoffs{}
+	}
+	if s.Circuits == nil {
+		s.Circuits = map[string]*Circuit{}
 	}
 }
 

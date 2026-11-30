@@ -23,6 +23,11 @@ Read before concluding; every command accepts `--json`.
      `slow_precheck`) do not fail the command: a skip without reason,
      skips carrying warnings, mostly `nothing`/`blocked` reports, a
      precheck near its timeout;
+   - `circuit_open`: the job reached its ceiling of hand-offs over
+     24 h and the daemon stopped handing off; its precheck still runs
+     and records `skipped (circuit open)`. Find why it loops (often a
+     `loop` before it), fix it, then `ags resume <project>/<job>`; a
+     pace that is wanted takes `max_handoffs_per_day` in the job;
    - `machine`: the daemon has no `SSH_AUTH_SOCK`, runs an older build
      than the installed binary (`ags install` restarts it), or finds
      several `ags` in its `PATH`.
@@ -88,7 +93,7 @@ Read before concluding; every command accepts `--json`.
    the daemon was not running (on Linux, often a logout without
    `loginctl enable-linger`).
 
-Propose the fix (approve, resume, correct the cron or the precheck,
+Propose the fix (approve, resume (which also closes an open circuit), correct the cron or the precheck,
 raise `catch_up`, `timeout` or `precheck_timeout`, fix the command in the machine config)
 and let the user apply changes to the machine config.
 

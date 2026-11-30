@@ -38,6 +38,7 @@ type Request struct {
 	Job          *config.Job
 	Run          *state.Run
 	SkipPrecheck bool
+	Hold         bool
 }
 
 func NewRun(p *config.Project, j *config.Job, trigger string, scheduledFor, decidedAt time.Time) *state.Run {
@@ -92,6 +93,10 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 			return rn.finish(run)
 		}
 		rc.PrecheckOutput = output
+	}
+	if req.Hold {
+		run.Status, run.Reason = state.StatusSkipped, state.ReasonCircuit
+		return rn.finish(run)
 	}
 
 	prompt := config.RenderPrompt(rn.Machine, p, j, rc)
@@ -358,7 +363,7 @@ func (rn *Runner) settleStagedState(run *state.Run) {
 		os.Remove(staged)
 		return
 	}
-	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() {
+	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() || run.Reason == state.ReasonCircuit {
 		run.StagedState = state.StagedDiscarded
 		return
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/skelz0r/ags/internal/buildinfo"
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/paths"
+	"github.com/skelz0r/ags/internal/problem"
 	"github.com/skelz0r/ags/internal/runner"
 	"github.com/skelz0r/ags/internal/state"
 )
@@ -167,6 +168,7 @@ type decision struct {
 	job     *config.Job
 	records []*state.Run
 	start   *state.Run
+	hold    bool
 	notify  []note
 }
 
@@ -332,7 +334,31 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 		return dec
 	}
 	dec.start = runner.NewRun(p, j, trigger, due.Latest, now)
+	dec.hold = d.circuitOpen(st, j, now)
 	return dec
+}
+
+func (d *Daemon) circuitOpen(st *state.State, j *config.Job, now time.Time) bool {
+	if !problem.Breakable(j) {
+		return false
+	}
+	key := j.Key()
+	c := st.Circuits[key]
+	if c != nil && c.Open {
+		return true
+	}
+	count := problem.HandoffsCounted(st.Handoffs[key], c, now)
+	ceiling := problem.HandoffCeiling(j, st.Handoffs[key], c, now)
+	if count < ceiling {
+		return false
+	}
+	if c == nil {
+		c = &state.Circuit{}
+		st.Circuits[key] = c
+	}
+	c.Open, c.OpenedAt, c.Ceiling, c.Count = true, now, ceiling, count
+	d.logf("%s: circuit open after %d hand-offs in 24h (ceiling %d): the precheck still runs, nothing is handed off until ags resume %s", key, count, ceiling, key)
+	return true
 }
 
 func (d *Daemon) isRunning(j *config.Job) bool {
@@ -402,7 +428,7 @@ func (d *Daemon) start(dec *decision) {
 		}
 		defer func() { <-d.sem }()
 		d.logf("%s", run.StartedLog())
-		result := rn.Execute(d.ctx, runner.Request{Project: dec.project, Job: dec.job, Run: run})
+		result := rn.Execute(d.ctx, runner.Request{Project: dec.project, Job: dec.job, Run: run, Hold: dec.hold})
 		if result == run {
 			d.logf("%s", run.EndedLog())
 		}
