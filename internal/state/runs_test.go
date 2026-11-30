@@ -33,6 +33,35 @@ func saveEntry(t *testing.T, store *state.Store, at time.Time, status, reason st
 	return r
 }
 
+func TestAPrecheckErrorOutlivesTheHundredSuccessesThatFollowIt(t *testing.T) {
+	store := openStore(t)
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	crashed := saveEntry(t, store, start, state.StatusPrecheckError, "precheck exit 1: boom").ID
+	failed := saveEntry(t, store, start.Add(time.Minute), state.StatusFailed, "exit 3").ID
+	for i := 0; i < 300; i++ {
+		saveEntry(t, store, start.Add(time.Duration(i+2)*5*time.Minute), state.StatusSucceeded, "")
+	}
+
+	if err := store.Prune(state.KeepPerJob); err != nil {
+		t.Fatal(err)
+	}
+
+	runs, err := store.ListRuns(state.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]bool{}
+	for _, r := range runs {
+		kept[r.ID] = true
+	}
+	if !kept[crashed] || !kept[failed] {
+		t.Fatalf("expected the precheck error and the failure kept apart from the successes, got %d runs kept", len(runs))
+	}
+	if len(runs) != state.KeepPerJob+2 {
+		t.Fatalf("expected the last %d successes and the 2 errors, got %d", state.KeepPerJob, len(runs))
+	}
+}
+
 func TestPruneKeepsTheLastHundredRunsOfAJobHoweverManySkipsCameAfterThem(t *testing.T) {
 	store := openStore(t)
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)

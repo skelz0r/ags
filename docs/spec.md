@@ -717,10 +717,13 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   folds after a later entry), and one more for each report of an
   ended run, so the last line of an id wins. The state directory is
   created `0700`.
-- Keeps the last 100 runs per job (`succeeded`, `failed`,
-  `precheck_error`) and, apart, its last 100 `skipped` or `missed`
-  entries, so that skips never push a run out; older directories are
-  deleted once a day, a `running` one never.
+- Keeps, per job, three lots of 100 entries: its last 100 `succeeded`
+  runs, its last 100 `failed` or `precheck_error` runs and its last
+  100 `skipped` or `missed` entries, so that neither skips nor
+  successes push an error out: a job every 5 minutes goes through 100
+  successes in 8 hours, and the log of the error it had the day
+  before with them. Older directories are deleted once a day, a
+  `running` one never.
 - Notifications on `failed`, `missed`, `precheck_error` and config
   errors, through desktop notifications; one notification per distinct
   error, not per tick. A succeeded run does not notify.
