@@ -155,6 +155,14 @@ Every command also gets `AGS_PROJECT`, `AGS_PROJECT_PATH`, `AGS_JOB`,
 `catch_up`, `manual`), `AGS_JOB_STATE_DIR`, `AGS_STAGED_STATE_DIR` and
 `AGS_LAST_SUCCESS_AT` in its environment, manual runs included.
 
+Prechecks and commands run under a UTF-8 locale: when the first of
+`LC_ALL`, `LC_CTYPE` and `LANG` set in their environment (the
+daemon's, then the command's `env`) names no UTF-8 one, ags sets
+`LC_ALL=en_US.UTF-8`. launchd starts the daemon without any locale,
+and a Ruby script then reads its files as US-ASCII and crashes on the
+first accent. A command whose `env` sets a UTF-8 `LC_ALL`, or a UTF-8
+`LANG` while no `LC_ALL` or `LC_CTYPE` is inherited, keeps it.
+
 `AGS_JOB_STATE_DIR` is a directory of the job kept across its runs,
 `jobs/<project>/<job>/` under the state directory, created `0700`
 before the precheck: where a precheck keeps its cursor or the ids it
