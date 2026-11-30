@@ -50,6 +50,16 @@ Read before concluding; every command accepts `--json`.
      The fix is in the precheck script (or moving its warning to
      `$AGS_PRECHECK_WARNINGS`); `ags doctor` reports the job while its
      latest precheck within 7 days crashed;
+   - a watch that stays silent (`skipped (precheck)`) while its
+     source is noisy, or never hands an item over again: an agent may
+     have snoozed it, `ags snoozes <project>/<job>` lists the active
+     snoozes with their end, count ceiling, run and reason, and
+     `ags show <run>` those that run set. A snooze holds only for the
+     prechecks that go through `ags seen`, on this machine;
+   - the same item handed over run after run: its agent resolves it at
+     the source as noise and the next occurrence reopens it. The fix
+     is in the prompt: snooze it (see `ags-config`) rather than
+     resolve it;
    - `failed`: read the run;
    - `succeeded` says the command exited 0, for a hand-off that it
      handed off: what the agent then did is its `report` (status
