@@ -11,24 +11,25 @@ import (
 )
 
 type JobView struct {
-	Key         string      `json:"key"`
-	Project     string      `json:"project"`
-	Name        string      `json:"name"`
-	Origin      string      `json:"origin"`
-	Schedule    string      `json:"schedule"`
-	Description string      `json:"description"`
-	Timezone    string      `json:"timezone"`
-	Command     string      `json:"command"`
-	Precheck    string      `json:"precheck,omitempty"`
-	PromptFile  string      `json:"prompt_file,omitempty"`
-	CatchUp     string      `json:"catch_up"`
-	Enabled     bool        `json:"enabled"`
-	Approved    bool        `json:"approved"`
-	Overrides   []string    `json:"local_overrides,omitempty"`
-	Next        []time.Time `json:"next"`
-	LastRun     *RunView    `json:"last_run,omitempty"`
-	File        string      `json:"file"`
-	Line        int         `json:"line"`
+	Key             string      `json:"key"`
+	Project         string      `json:"project"`
+	Name            string      `json:"name"`
+	Origin          string      `json:"origin"`
+	Schedule        string      `json:"schedule"`
+	Description     string      `json:"description"`
+	Timezone        string      `json:"timezone"`
+	Command         string      `json:"command"`
+	Precheck        string      `json:"precheck,omitempty"`
+	PromptFile      string      `json:"prompt_file,omitempty"`
+	PrecheckTimeout string      `json:"precheck_timeout,omitempty"`
+	CatchUp         string      `json:"catch_up"`
+	Enabled         bool        `json:"enabled"`
+	Approved        bool        `json:"approved"`
+	Overrides       []string    `json:"local_overrides,omitempty"`
+	Next            []time.Time `json:"next"`
+	LastRun         *RunView    `json:"last_run,omitempty"`
+	File            string      `json:"file"`
+	Line            int         `json:"line"`
 }
 
 type RunView struct {
@@ -52,6 +53,8 @@ type RunView struct {
 	ExitCode        *int          `json:"exit_code,omitempty"`
 	AwaitsReport    bool          `json:"awaits_report,omitempty"`
 	Report          *state.Report `json:"report,omitempty"`
+	PrecheckSeconds float64       `json:"precheck_seconds,omitempty"`
+	Warnings        []string      `json:"warnings,omitempty"`
 	Dir             string        `json:"dir"`
 }
 
@@ -61,23 +64,24 @@ func jobView(j *config.Job, st *state.State, now time.Time, n int, home string) 
 		catchUp = "never"
 	}
 	return JobView{
-		Key:         j.Key(),
-		Project:     j.Project,
-		Name:        j.Name,
-		Origin:      j.Origin,
-		Schedule:    j.ScheduleExpr,
-		Description: schedule.Describe(j.ScheduleExpr),
-		Timezone:    j.Schedule.Location.String(),
-		Command:     j.CommandName,
-		Precheck:    j.Precheck,
-		PromptFile:  j.PromptFile,
-		CatchUp:     catchUp,
-		Enabled:     j.Enabled,
-		Approved:    st == nil || st.Approved(j),
-		Overrides:   j.LocalOverrides,
-		Next:        j.Schedule.NextN(now, n),
-		File:        paths.Abbreviate(j.File, home),
-		Line:        j.Line,
+		Key:             j.Key(),
+		Project:         j.Project,
+		Name:            j.Name,
+		Origin:          j.Origin,
+		Schedule:        j.ScheduleExpr,
+		Description:     schedule.Describe(j.ScheduleExpr),
+		Timezone:        j.Schedule.Location.String(),
+		Command:         j.CommandName,
+		Precheck:        j.Precheck,
+		PromptFile:      j.PromptFile,
+		PrecheckTimeout: precheckTimeout(j),
+		CatchUp:         catchUp,
+		Enabled:         j.Enabled,
+		Approved:        st == nil || st.Approved(j),
+		Overrides:       j.LocalOverrides,
+		Next:            j.Schedule.NextN(now, n),
+		File:            paths.Abbreviate(j.File, home),
+		Line:            j.Line,
 	}
 }
 
@@ -103,6 +107,8 @@ func runView(store *state.Store, r *state.Run) RunView {
 		ExitCode:        r.ExitCode,
 		AwaitsReport:    r.AwaitsReport,
 		Report:          r.Report,
+		PrecheckSeconds: r.PrecheckSeconds,
+		Warnings:        r.Warnings,
 		Dir:             store.RunDir(r),
 	}
 }
@@ -138,4 +144,11 @@ func StatusLabel(status, reason string) string {
 		return status + " (" + short + ")"
 	}
 	return status
+}
+
+func precheckTimeout(j *config.Job) string {
+	if j.PrecheckTimeout == 0 {
+		return ""
+	}
+	return j.PrecheckTimeout.String()
 }

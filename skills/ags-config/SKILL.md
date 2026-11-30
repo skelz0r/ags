@@ -15,7 +15,7 @@ Edit the jobs of a project registered with `ags`. The reference is
   prompt, precheck or command name changes.
 - `<project>/.ags.local.yml`: gitignored, personal. Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
-  `catch_up`, `prompt`) and holds personal jobs, which need a full
+  `precheck_timeout`, `catch_up`, `prompt`) and holds personal jobs, which need a full
   definition (`schedule` and `prompt` or `prompt_file`).
 - `~/.config/ags/config.yml`: the machine's commands and preprompt.
   Never write it from this skill; only read it to know the command
@@ -64,7 +64,7 @@ Edit the jobs of a project registered with `ags`. The reference is
    code, a timeout, over 64 KiB of stdout when the prompt uses
    `{precheck.output}`) is a `precheck_error`,
    notified. So a precheck that means to skip writes nothing on stderr
-   (warnings go to stdout, a log, or nowhere), and a Ruby, Python or
+   (warnings go to `$AGS_PRECHECK_WARNINGS`, see below), and a Ruby, Python or
    Node script lets its exceptions escape, stacktrace on stderr, never
    rescues them into a silent `exit 1`. For instance:
 
@@ -98,6 +98,22 @@ Edit the jobs of a project registered with `ags`. The reference is
      exit 0, or the precheck skipped), so a failed run leaves its items
      to the next one. Written straight into `$AGS_JOB_STATE_DIR`, they
      count as handled even when the command then fails.
+
+   A precheck that calls APIs or pages through a feed:
+   - give it time with `precheck_timeout: 3m` on the job (60 s by
+     default) and budget against `$AGS_PRECHECK_DEADLINE` (Unix
+     seconds when ags kills it), never a duration of its own: stop
+     fetching a few seconds before it;
+   - when it skips or runs without having read everything (budget
+     spent, a page that failed), append one line per gap to
+     `$AGS_PRECHECK_WARNINGS`: ags records them on the run apart from
+     the reason, so a partial skip stays visible instead of reading as
+     "nothing new". Not in stdout (a skip reason that changes at each
+     run never folds), not in stderr (an error);
+   - write its progress to `$AGS_PRECHECK_LOG` (`echo "fetched page 3"
+     >> "$AGS_PRECHECK_LOG"`) so a precheck killed at its timeout says
+     where it was, and flush stdout as it goes (`$stdout.sync = true`,
+     `python3 -u`).
 7. Validate until it passes: `ags validate <path> --json`. Errors carry
    `file` and `line`. Fix and rerun.
 8. Show `ags next <project>/<job>` and, for a shared job, remind the

@@ -131,7 +131,8 @@ by default. `channels` takes any of:
   daemon was installed with) to keep one inbox item per job that has a
   problem, see below.
 
-`[]` turns notifications off. `precheck_timeout` defaults to 60 s. Durations are written `30s`,
+`[]` turns notifications off. `precheck_timeout` defaults to 60 s; a
+job's own `precheck_timeout` replaces it. Durations are written `30s`,
 `45m`, `12h` or `2d`.
 
 `handoff` stands for any script that gives the prompt to an agent
@@ -253,6 +254,7 @@ Fields:
 | `prompt` / `prompt_file` | one required | inline text, or a path relative to the project |
 | `command` | `default_command` | name of a command of the machine config |
 | `precheck` | | shell command run in the project before the job |
+| `precheck_timeout` | machine `precheck_timeout` | how long the precheck may run before it is killed, at least `1s` (see [Precheck](#precheck)) |
 | `catch_up` | `12h` | how late a missed occurrence may still run, `never` to disable |
 | `enabled` | `true` | |
 
@@ -272,8 +274,8 @@ project file and merged into it:
 - `timezone` replaces the project's;
 - `preprompt` is added after the project's;
 - a job that exists in the project file gets its fields replaced key by
-  key (`command`, `schedule`, `enabled`, `precheck`, `catch_up`,
-  `prompt`);
+  key (`command`, `schedule`, `enabled`, `precheck`,
+  `precheck_timeout`, `catch_up`, `prompt`);
 - a job that does not exist there is a personal job and needs a full
   definition.
 
@@ -320,7 +322,8 @@ machine without you seeing it.
 - The fingerprint of a shared job covers what decides what runs: its
   prompt (the content of `prompt_file` included), its precheck, its
   command name and the project preprompt, as written in the versioned
-  file. Schedule, `enabled` and timezone changes need no approval, and
+  file. Schedule, `enabled`, timezone, `catch_up` and `precheck_timeout`
+  changes need no approval, and
   neither does a local override of any field.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
@@ -603,7 +606,30 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
 
 - A shell command run in the project directory, with the same `AGS_*`
   environment as the command, `AGS_JOB_STATE_DIR` and
-  `AGS_LAST_SUCCESS_AT` included, timeout 60 s.
+  `AGS_LAST_SUCCESS_AT` included, killed past the job's
+  `precheck_timeout` (the machine's, 60 s by default).
+- Three more variables are the precheck's own:
+  - `AGS_PRECHECK_DEADLINE`: when it will be killed, in seconds since
+    the Unix epoch. A precheck that pages through an API budgets
+    against it (`$(( AGS_PRECHECK_DEADLINE - $(date +%s) ))` seconds
+    left) rather than against a duration of its own that drifts from
+    the job's timeout.
+  - `AGS_PRECHECK_WARNINGS`: a file, empty at the start. Each
+    non-blank line the precheck appends there is recorded on the run
+    as a warning (`warnings`), apart from its reason and output, the
+    last 20 lines of its last 64 KiB kept, each cut at 200 characters;
+    a precheck that removes or replaces the file gets a warning saying
+    its warnings were lost. It says "I
+    skipped, or found this, but could not read everything" (a time
+    budget spent, a source that answered partly), which a skip reason
+    would hide among healthy skips, and stderr would turn into an
+    error. It does not change the outcome: a run skips, errs or runs
+    on its exit code alone.
+  - `AGS_PRECHECK_LOG`: `precheck.log` of the run, open for appending.
+    A precheck writes its progress there (`echo "step 3/5" >>
+    "$AGS_PRECHECK_LOG"`), outside its stdout, which is its output,
+    and its stderr, which is an error: when it is killed, the log says
+    where it was.
 - Exit 0: the job runs. Exit 1 with nothing on stderr: `skipped`
   (`precheck`), its stdout kept as the reason. Exit 1 after writing to
   stderr, any other exit code or a timeout: `precheck_error`, not run,
@@ -615,7 +641,12 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   sends its warning to stdout, or nowhere, to skip quietly.
 - The precheck's exit code is recorded as the run's exit code whenever
   it stops the run (skip or error), and its stdout and stderr are kept
-  in `precheck.log`, stdout first. Stderr goes to a file, not a pipe:
+  in `precheck.log`: stdout and what it appended to the log as they
+  come, then stderr once it exits, killed or not. Its stdout reaches
+  the log only as the precheck flushes it: a script whose output is
+  buffered when not on a terminal (Ruby, Python) flushes each line
+  (`$stdout.sync = true`, `python3 -u`) or its last step is lost with
+  it. Stderr goes to a file, not a pipe:
   a background child still holding it does not keep the precheck
   waiting, and any byte on it, a lone newline included, counts.
   `ags doctor` fails a check for each job whose latest precheck in the
@@ -647,7 +678,8 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
 - Consecutive skips of a job with the same reason (the precheck's
   output included) fold into one entry: it keeps the first occurrence
   as `scheduled_for`, counts them in `skipped_count` and holds the last
-  in `skipped_last`. Any other entry, or another reason, starts a new
+  in `skipped_last`, with the `precheck_seconds` and `warnings` of the
+  last. A skip with warnings and one without never fold together. Any other entry, or another reason, starts a new
   one. A manual run is never folded nor folded into. A folded
   occurrence leaves no directory of its own.
 - A run records project, job, trigger, scheduled time, lateness, start
@@ -655,12 +687,15 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   the precheck stopped the run), whether it awaits a report
   (`awaits_report`) and the report (`report`: status, summary, ref,
   time), when the command started (`command_started_at`), whether the
-  precheck exited 0 with something on stdout (`precheck_found`), what
+  precheck exited 0 with something on stdout (`precheck_found`), how
+  long the precheck took (`precheck_seconds`), the lines it wrote to
+  `AGS_PRECHECK_WARNINGS` (`warnings`), what
   became of its staged state (`staged_state`), for a failed run the
   last 12 non-blank lines of its stderr, control characters removed
   and each line cut at 200 characters (`stderr_tail`, read before the
   64 KiB cut), for a `precheck_error` the last 20 non-blank lines of
-  the precheck's stdout then stderr within 2,000 bytes, read before
+  the precheck's stdout and progress (`precheck.log` as it was before
+  stderr was appended) then of its stderr, within 2,000 bytes, read before
   the 64 KiB cut and cleaned the same way (`precheck_tail`), the first 64 KiB of stdout and
   stderr, and the precheck's stdout and stderr (`precheck.log`, first
   64 KiB). A `precheck_error` is never folded. A hand-off command can
