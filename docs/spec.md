@@ -582,8 +582,11 @@ usage.
     daily or weekly job would otherwise wait a day or a week for its
     second failure). A precheck that passes with nothing to do ends the
     series like a run that succeeds; other skips (overlap, paused,
-    unapproved) and `precheck_error` neither count nor end it. An
-    isolated failure followed by a run that goes through never shows.
+    unapproved) and `precheck_error` neither count nor end it. A run
+    that failed before its command (interrupted during its precheck,
+    state not saved) counts: the weekly run cut short in its precheck
+    by a restart of the daemon is no longer lost. An isolated failure
+    followed by a run that goes through never shows.
     Only `failed` waits for a confirmation: `precheck_error`,
     `blocked`, `agent_failed` show at once;
   - `blocked`, `agent_failed`: the job's latest settled run, within 7

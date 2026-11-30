@@ -82,7 +82,7 @@ func (j Job) precheck() (Problem, bool) {
 
 func (j Job) failed() (Problem, bool) {
 	series, toEnd := j.series(state.StatusFailed, func(r *state.Run) bool {
-		return (!r.CommandStarted() && !NothingToDo(r)) || r.Status == state.StatusRunning
+		return (!r.CommandStarted() && !NothingToDo(r) && r.Status != state.StatusFailed) || r.Status == state.StatusRunning
 	})
 	if len(series) == 0 || !j.confirmed(series) {
 		return Problem{}, false
@@ -221,10 +221,10 @@ const (
 
 func Cause(r *state.Run) string {
 	switch {
-	case !r.CommandStarted() || strings.HasPrefix(r.Reason, "start: "):
-		return CauseNotStarted
 	case strings.HasPrefix(r.Reason, state.ReasonInterrupted):
 		return CauseInterrupted
+	case !r.CommandStarted() || strings.HasPrefix(r.Reason, "start: "):
+		return CauseNotStarted
 	case strings.HasPrefix(r.Reason, state.ReasonTimeout):
 		return CauseTimeout
 	case !r.AwaitsReport:

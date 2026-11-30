@@ -198,3 +198,27 @@ func TestAPrecheckThatSkipsWithWarningsIsReported(t *testing.T) {
 		t.Fatalf("expected the warning in the inbox, got %+v", post)
 	}
 }
+
+func TestAWeeklyRunCutShortDuringItsPrecheckIsAFailure(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile(healthJob("0 9 * * 1", "record", "sleep 0.5; echo bump"))
+	w.Register()
+	d := w.Daemon()
+	w.Tick(d, At(19, 8, 59, 30))
+	w.Tick(d, At(19, 9, 0, 0))
+	d.Stop()
+
+	if got := Statuses(w.Runs()); strings.Join(got, ",") != "failed (interrupted)" {
+		t.Fatalf("expected the run interrupted in its precheck, got %v", got)
+	}
+	w.Now = At(20, 11, 0, 0)
+	if c, found := doctorChecks(w)["failed proj/watch"]; !found || c.OK || c.Warn {
+		t.Fatalf("expected the interrupted weekly run to fail ags doctor once confirmed, got %+v", doctorChecks(w))
+	}
+	w.TickEvery(w.Daemon(), At(20, 11, 0, 0), At(20, 11, 1, 0), 30*time.Second)
+	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
+	if !strings.Contains(post.Flags["--description"], "le daemon s'est arrêté pendant le run") {
+		t.Fatalf("expected the item to blame the restart, not the command, got %q", post.Flags["--description"])
+	}
+}
