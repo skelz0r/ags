@@ -70,6 +70,11 @@ func (a *App) seen(args []string) (result, error) {
 		return result{}, failure(CodeError, "%v", err)
 	}
 
+	snoozed, err := readSnoozed(jobDir)
+	if err != nil {
+		return result{}, failure(CodeError, "%v", err)
+	}
+
 	now := a.Now().UTC().Truncate(time.Second)
 	for key, entry := range file.Keys {
 		if entry.Until != nil && !now.Before(*entry.Until) {
@@ -82,7 +87,11 @@ func (a *App) seen(args []string) (result, error) {
 		if key == "" {
 			continue
 		}
-		if _, ok := file.Keys[key]; ok {
+		snooze, isSnoozed := snoozed.Keys[key]
+		if isSnoozed && snooze.ActiveAt(now) {
+			continue
+		}
+		if entry, ok := file.Keys[key]; ok && !(isSnoozed && snooze.Covers(entry)) {
 			continue
 		}
 		entry := seenKey{At: now}
