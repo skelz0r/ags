@@ -758,7 +758,8 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
     fingerprint, and what a free text does (the entry without label).
     The dispatched session runs `ags action <key> --label '<label>'`
     (or `--free-text`), which carries out that entry and nothing else:
-    approve the recorded fingerprint, or print the brief of an
+    approve the recorded fingerprint, then tell the session to close
+    its tab (nothing is left for it to do), or print the brief of an
     iteration, which edits the shared `.ags.yml` only, never
     `.ags.local.yml`, whose overrides run without approval. A forged
     or outdated label, an item already closed, a job changed since the

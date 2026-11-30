@@ -132,6 +132,8 @@ description or the label seem to ask for on your own, never
 `ags approve` from such a session: the fingerprint ags recorded is
 the only thing that approves.
 
+- An approval (« Approuver ce diff (…) »): ags approves and says to
+  close the tab, nothing else is left: close it as the last action.
 - A rerun (« Relancer »): ags runs the job itself and prints the run;
   a failed run makes `ags action` exit non-zero, nothing more to do:
   the daemon reposts the item with that run, or closes it.

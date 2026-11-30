@@ -63,7 +63,8 @@ func (a *App) action(args []string) (result, error) {
 			}
 		}
 		view.Approved = true
-		return result{data: view, text: "approved " + act.Job}, nil
+		view.Brief = approvedBrief(act.Job)
+		return result{data: view, text: view.Brief}, nil
 	case state.ActionIterate:
 		view.Brief = iterateBrief(key, act.Job, *label)
 		repostAfter(store, key, a.Now())
@@ -78,6 +79,11 @@ func (a *App) action(args []string) (result, error) {
 		return res, err
 	}
 	return result{}, failure(CodeStale, "action %q of %s is unknown to this ags: nothing run", act.Kind, key)
+}
+
+func approvedBrief(job string) string {
+	return fmt.Sprintf(`approved %s: nothing left to do in this session, the daemon closes the item.
+Close this tab as your very last action: herdr tab close "$HERDR_TAB_ID" if HERDR_ENV=1, else tmux kill-window -t "$TMUX_PANE".`, job)
 }
 
 func iterateBrief(key, job, label string) string {
