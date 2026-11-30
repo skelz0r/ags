@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,10 +38,11 @@ type NavettePoster interface {
 }
 
 type navetteCondition struct {
-	event string
-	item  notify.NavetteItem
-	sig   string
-	since time.Time
+	event   string
+	item    notify.NavetteItem
+	sig     string
+	since   time.Time
+	actions []state.NavetteAction
 }
 
 type navettePost struct {
@@ -85,7 +87,7 @@ func (d *Daemon) sendNavette(posts []navettePost, now time.Time) {
 		err := d.opts.Navette.Post(d.ctx, p.item)
 		if errors.Is(err, notify.ErrPostedWithoutActions) && p.record != nil {
 			d.logf("navette: %s posted without its actions, this navette is too old for --target", p.item.Key)
-			p.record.Description, err = "", nil
+			p.record.Description, p.record.Actions, err = "", nil, nil
 		}
 		if err != nil {
 			d.mu.Lock()
@@ -126,11 +128,12 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 	var posts []navettePost
 	for key, c := range open {
 		prev, posted := st.Navette[key]
-		if posted && prev.Signature == c.sig && (prev.Description == c.item.Description || now.Sub(prev.PostedAt) < NavetteRepostEvery) {
+		same := prev.Description == c.item.Description && slices.Equal(prev.Actions, c.actions)
+		if posted && prev.Signature == c.sig && (same || now.Sub(prev.PostedAt) < NavetteRepostEvery) {
 			continue
 		}
 		posts = append(posts, navettePost{item: c.item, record: &state.NavetteItem{
-			Title: c.item.Title, Dir: c.item.Dir, Signature: c.sig, Since: c.since, Description: c.item.Description, PostedAt: now,
+			Title: c.item.Title, Dir: c.item.Dir, Signature: c.sig, Since: c.since, Description: c.item.Description, PostedAt: now, Actions: c.actions,
 		}})
 	}
 	for key, prev := range st.Navette {
@@ -223,8 +226,9 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 		item.Title, item.Status = key+" needs approval", navetteWaiting
 		var complete bool
 		item.Description, complete = approvalDescription(st, j)
-		item.Target, item.Options = approvalActions(p, j, complete)
-		return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint}, true
+		var actions []state.NavetteAction
+		item.Target, item.Options, actions = approvalActions(p, j, complete)
+		return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint, actions: actions}, true
 	}
 	prev, posted := st.Navette[item.Key]
 	job := problem.Of(d.store, d.machine, d.store.RecentRuns(p.Name, j.Name, navetteLookBack), now)
@@ -263,16 +267,29 @@ const (
 	dispatchDirMax      = 180
 )
 
-func approvalActions(p *config.Project, j *config.Job, complete bool) (string, []string) {
+func approvalActions(p *config.Project, j *config.Job, complete bool) (string, []string, []state.NavetteAction) {
+	action := func(label, kind string) state.NavetteAction {
+		return state.NavetteAction{Label: label, Kind: kind, Job: j.Key(), Fingerprint: j.Fingerprint}
+	}
+	actions := []state.NavetteAction{action(iterateOption, state.ActionIterate), action("", state.ActionIterate)}
+	if complete {
+		actions = append([]state.NavetteAction{action(fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(j)), state.ActionApprove)}, actions...)
+	}
+	return dispatchActions(p, actions)
+}
+
+func dispatchActions(p *config.Project, actions []state.NavetteAction) (string, []string, []state.NavetteAction) {
 	dir, err := filepath.Abs(p.Dir)
 	if err != nil || p.Dir == "" || !dispatchable(dir) {
-		return "", nil
+		return "", nil, nil
 	}
-	options := []string{iterateOption}
-	if complete {
-		options = append([]string{fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(j))}, options...)
+	var options []string
+	for _, a := range actions {
+		if a.Label != "" {
+			options = append(options, a.Label)
+		}
 	}
-	return "dispatch:" + dir, options
+	return "dispatch:" + dir, options, actions
 }
 
 func pinned(j *config.Job) string {

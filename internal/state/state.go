@@ -30,12 +30,34 @@ type ConfigError struct {
 }
 
 type NavetteItem struct {
-	Title       string    `json:"title"`
-	Dir         string    `json:"dir,omitempty"`
-	Signature   string    `json:"signature"`
-	Since       time.Time `json:"since,omitempty"`
-	Description string    `json:"description"`
-	PostedAt    time.Time `json:"posted_at"`
+	Title       string          `json:"title"`
+	Dir         string          `json:"dir,omitempty"`
+	Signature   string          `json:"signature"`
+	Since       time.Time       `json:"since,omitempty"`
+	Description string          `json:"description"`
+	PostedAt    time.Time       `json:"posted_at"`
+	Actions     []NavetteAction `json:"actions,omitempty"`
+}
+
+const (
+	ActionApprove = "approve"
+	ActionIterate = "iterate"
+)
+
+type NavetteAction struct {
+	Label       string `json:"label,omitempty"`
+	Kind        string `json:"kind"`
+	Job         string `json:"job"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+func (n NavetteItem) Action(label string) (NavetteAction, bool) {
+	for _, a := range n.Actions {
+		if a.Label == label {
+			return a, true
+		}
+	}
+	return NavetteAction{}, false
 }
 
 type State struct {
