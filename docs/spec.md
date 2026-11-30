@@ -452,6 +452,33 @@ usage.
   code (`new=$(ags seen < ids) && test -n "$new" && echo "$new"`).
   Prechecks and commands find the `ags` binary of the daemon that
   started them first in their `PATH`.
+  A key the job's agent snoozed (`ags snooze`) is neither printed
+  nor remembered while its snooze lasts; once it ends, a date of the
+  key from before the snooze was set no longer counts, so the key
+  comes back once, then is remembered again from that run.
+- `ags snooze <run> <key...> --for 7d [--reason text]`: the agent of a
+  run tells ags not to hand these keys over again for that long,
+  usually an item it judged noise, which resolving at its source would
+  only bring back at the next occurrence. The run (an id or a unique
+  prefix, the one the agent got for `ags report`) only names the job
+  and is recorded as the snooze's author; any run of the job is
+  accepted, during or after it, a hand-off whose run already ended and
+  promoted its staged state included. A key is the exact text the
+  precheck passed to `ags seen`, nothing else matches it. The snoozes
+  are written to `ags-snoozed.json` in the job's `AGS_JOB_STATE_DIR`,
+  straight and under a lock, never through the staged state: the
+  agent's decision does not depend on how a run ends, and a precheck
+  that rewrote the file would drop a snooze set meanwhile. That name
+  is reserved: a staged entry of the same name would replace it.
+  Snoozing a key again replaces its snooze; ended snoozes are pruned
+  when another is set, once the key came back. `not_found` for an
+  unknown id, a run of another `AGS_HOME` included. Only `ags seen`
+  reads the snoozes: a precheck that keeps its own memory does not
+  see them. The state is the machine's: a job that runs on several
+  machines (a watch on a shared error tracker that each teammate
+  runs) keeps its memory of what is noise at the source (an ignore
+  or mute there), a snooze on one machine being unknown to the
+  others.
 - `ags report <run> --status done|nothing|failed|blocked --summary
   text [--ref r]`: the agent's outcome, written into the run's
   `run.json` and logged in `daemon.log`. `done`: the work is done,

@@ -1,0 +1,190 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/skelz0r/ags/internal/config"
+)
+
+const SnoozedFileName = "ags-snoozed.json"
+
+const reasonLimit = 500
+
+type snoozedFile struct {
+	Keys map[string]Snooze `json:"keys"`
+}
+
+type Snooze struct {
+	Key    string    `json:"key,omitempty"`
+	At     time.Time `json:"at"`
+	Until  time.Time `json:"until"`
+	Run    string    `json:"run"`
+	Reason string    `json:"reason,omitempty"`
+}
+
+func (s Snooze) ActiveAt(now time.Time) bool {
+	return now.Before(s.Until)
+}
+
+func (s Snooze) Covers(entry seenKey) bool {
+	return !entry.At.After(s.At)
+}
+
+type SnoozeResult struct {
+	Project string   `json:"project"`
+	Job     string   `json:"job"`
+	Snoozed []Snooze `json:"snoozed"`
+}
+
+func (a *App) snooze(args []string) (result, error) {
+	f := newFlags("snooze")
+	forText := f.String("for", "", "")
+	reason := f.String("reason", "", "")
+	if err := f.parse(args, 2, 1<<20); err != nil {
+		return result{}, err
+	}
+	if *forText == "" {
+		return result{}, usageError("--for is required: how long the job's precheck must not hand these keys over again, such as 7d")
+	}
+	d, err := config.ParseDuration(*forText)
+	if err != nil || d <= 0 {
+		return result{}, usageError("--for: expected a duration such as 12h or 7d, got %q", *forText)
+	}
+	why := strings.TrimSpace(*reason)
+	if len(why) > reasonLimit {
+		return result{}, usageError("--reason is %d bytes, over %d: a sentence", len(why), reasonLimit)
+	}
+	var keys []string
+	for _, key := range f.positional[1:] {
+		if key = strings.TrimSpace(key); key != "" && !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return result{}, usageError("give the keys to snooze, as the precheck passes them to ags seen")
+	}
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
+	}
+	run, err := store.FindRun(f.positional[0])
+	if err != nil {
+		return result{}, failure(CodeNotFound, "%v in %s (a run started under another AGS_HOME is snoozed from with that AGS_HOME)", err, a.paths.RunsDir())
+	}
+	jobDir := store.JobStateDir(run)
+	now := a.Now().UTC().Truncate(time.Second)
+	seen, err := jobSeen(jobDir)
+	if err != nil {
+		return result{}, failure(CodeError, "%v", err)
+	}
+	res := SnoozeResult{Project: run.Project, Job: run.Job, Snoozed: []Snooze{}}
+	err = updateSnoozed(jobDir, func(file snoozedFile) snoozedFile {
+		pruneSnoozed(file, seen, now)
+		for _, key := range keys {
+			s := Snooze{At: now, Until: now.Add(d), Run: run.ID, Reason: why}
+			file.Keys[key] = s
+			s.Key = key
+			res.Snoozed = append(res.Snoozed, s)
+		}
+		return file
+	})
+	if err != nil {
+		return result{}, failure(CodeError, "%v", err)
+	}
+	until := now.Add(d)
+	a.logf("%s %s snoozed %s until %s", run.ID, run.Key(), strings.Join(keys, " "), until.Format(time.RFC3339))
+	return result{data: res, text: fmt.Sprintf("%s: %d key(s) snoozed until %s\n", run.Key(), len(keys), until.Local().Format("2006-01-02 15:04"))}, nil
+}
+
+func jobSeen(jobDir string) (seenFile, error) {
+	seen, err := readSeen(filepath.Join(jobDir, SeenFileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return seenFile{Keys: map[string]seenKey{}}, nil
+	}
+	return seen, err
+}
+
+func pruneSnoozed(file snoozedFile, seen seenFile, now time.Time) {
+	for key, s := range file.Keys {
+		if s.ActiveAt(now) {
+			continue
+		}
+		if entry, ok := seen.Keys[key]; !ok || !s.Covers(entry) {
+			delete(file.Keys, key)
+		}
+	}
+}
+
+func readSnoozed(jobDir string) (snoozedFile, error) {
+	path := filepath.Join(jobDir, SnoozedFileName)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return snoozedFile{Keys: map[string]Snooze{}}, nil
+	}
+	if err != nil {
+		return snoozedFile{}, err
+	}
+	var file snoozedFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		return snoozedFile{}, errors.New(path + ": " + err.Error())
+	}
+	if file.Keys == nil {
+		file.Keys = map[string]Snooze{}
+	}
+	return file, nil
+}
+
+func updateSnoozed(jobDir string, change func(snoozedFile) snoozedFile) error {
+	if err := os.MkdirAll(jobDir, 0o700); err != nil {
+		return err
+	}
+	lock, err := os.Open(jobDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	file, err := readSnoozed(jobDir)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(change(file), "", "  ")
+	if err != nil {
+		return err
+	}
+	return config.WriteFileAtomic(filepath.Join(jobDir, SnoozedFileName), append(data, '\n'), 0o600)
+}
+
+func ActiveSnoozes(jobDir string, now time.Time) ([]Snooze, error) {
+	file, err := readSnoozed(jobDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Snooze
+	for key, s := range file.Keys {
+		if s.ActiveAt(now) {
+			s.Key = key
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Until.Equal(out[j].Until) {
+			return out[i].Until.Before(out[j].Until)
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out, nil
+}
