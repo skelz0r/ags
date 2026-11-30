@@ -31,15 +31,25 @@ Read before concluding; every command accepts `--json`.
      apart (no `exit_code`), or a script that rescues its exception
      into `exit 1`. Read its `precheck_log` with `ags show`, run the
      precheck by hand in the project;
+   - `skipped (unavailable)`: the precheck exited 75, its source was
+     down; past the job's `outage_tolerance` (30m by default) it turns
+     into `precheck_error` (`precheck unavailable for <duration>`).
+     The fix is upstream (the API, a token), or a longer tolerance;
+   - a skip with `warnings`: the precheck said it could not read
+     everything (a time budget spent, a page that failed), apart from
+     its reason. Many in a row: raise its `precheck_timeout` or make it
+     cheaper. `precheck_seconds` close to the timeout says the same;
    - `precheck_error`: the precheck crashed (exit 1 with stderr, other
      exit code, timeout, over 64 KiB of stdout for a prompt using
      `{precheck.output}`): the reason says which. A reason
      `precheck exit 1[: ...]` means it wrote on stderr: an uncaught
      exception, a failing command, or a warning printed before a skip;
-     `ags show` holds its stderr in `precheck_log`, after its stdout.
+     `ags show` holds its stderr in `precheck_log`, after its stdout
+     and the progress lines it wrote to `$AGS_PRECHECK_LOG`, the last
+     of which says where a precheck killed at its timeout was.
      The fix is in the precheck script (or moving its warning to
-     stdout); `ags doctor` reports the job while its latest precheck
-     within 7 days crashed;
+     `$AGS_PRECHECK_WARNINGS`); `ags doctor` reports the job while its
+     latest precheck within 7 days crashed;
    - `failed`: read the run;
    - `succeeded` says the command exited 0, for a hand-off that it
      handed off: what the agent then did is its `report` (status
@@ -55,7 +65,7 @@ Read before concluding; every command accepts `--json`.
    `loginctl enable-linger`).
 
 Propose the fix (approve, resume, correct the cron or the precheck,
-raise `catch_up` or `timeout`, fix the command in the machine config)
+raise `catch_up`, `timeout` or `precheck_timeout`, fix the command in the machine config)
 and let the user apply changes to the machine config.
 
 ## Diagnosing from the inbox
