@@ -436,7 +436,7 @@ usage.
   "summary", "ref"}}`), streamed: a single document could not be
   read before the command ends. `--no-follow` prints the entries and
   exits. It reads the state only, the daemon is unchanged.
-- `ags seen [--ttl 30d] [key...]`: what a precheck (or a command)
+- `ags seen [--ttl 30d] [--counted] [key...]`: what a precheck (or a command)
   has already handled, kept in the job's state through the staged
   state. It reads the keys (an alert id, an advisory, a URL) from its
   arguments or, without any, one per line on stdin, prints those the
@@ -455,8 +455,17 @@ usage.
   A key the job's agent snoozed (`ags snooze`) is neither printed
   nor remembered while its snooze lasts; once it ends, a date of the
   key from before the snooze was set no longer counts, so the key
-  comes back once, then is remembered again from that run.
-- `ags snooze <run> <key...> --for 7d [--reason text]`: the agent of a
+  comes back once, then is remembered again from that run. With
+  `--counted`, each key comes with a count after it, its last field
+  (`<key> <count>`: the occurrences of an error, the votes on an
+  issue): the key is the line without it, and a new line is printed
+  whole, so the agent reads the count; a line without a whole count
+  is refused (exit 2). The count only ends a snooze set with
+  `--above` early. A key is the item's stable identity (an issue id,
+  not the id and its last event): one that changes when the item
+  recurs is new each time, which no snooze can match. Bring an item
+  back with `--ttl` rather than with a changing key.
+- `ags snooze <run> <key...> --for 7d [--above n] [--reason text]`: the agent of a
   run tells ags not to hand these keys over again for that long,
   usually an item it judged noise, which resolving at its source would
   only bring back at the next occurrence. The run (an id or a unique
@@ -464,14 +473,26 @@ usage.
   and is recorded as the snooze's author; any run of the job is
   accepted, during or after it, a hand-off whose run already ended and
   promoted its staged state included. A key is the exact text the
-  precheck passed to `ags seen`, nothing else matches it. The snoozes
+  precheck passed to `ags seen`, nothing else matches it. `--above n`
+  also ends the snooze as soon as `ags seen --counted` gets a count of
+  at least `n` for the key, for an item that matters again once it
+  grows (an error whose occurrences explode); a precheck that passes
+  no count keeps the snooze to its duration, which stays required: a
+  snooze never lasts for good. The count is the source's own, given
+  absolute: the agent reads the current one and sets the ceiling. The snoozes
   are written to `ags-snoozed.json` in the job's `AGS_JOB_STATE_DIR`,
   straight and under a lock, never through the staged state: the
   agent's decision does not depend on how a run ends, and a precheck
   that rewrote the file would drop a snooze set meanwhile. That name
   is reserved: a staged entry of the same name would replace it.
-  Snoozing a key again replaces its snooze; ended snoozes are pruned
-  when another is set, once the key came back. `not_found` for an
+  Snoozing a key again replaces its snooze. A snooze is over once its
+  key came back (a run that went through saw it after the snooze was
+  set), whatever ended it: it no longer holds the key, even once that
+  sighting expires by `--ttl`. Setting a snooze prunes those that are
+  over, and those whose time ended on a key the job has no date for;
+  one whose time ended while the job still has the key's date from
+  before it is kept, since that date must not count again. It refuses
+  to prune on an unreadable `ags-seen.json`. `not_found` for an
   unknown id, a run of another `AGS_HOME` included. Only `ags seen`
   reads the snoozes: a precheck that keeps its own memory does not
   see them. The state is the machine's: a job that runs on several
@@ -482,7 +503,7 @@ usage.
 - `ags snoozes [project[/job]]`: the active snoozes, of every job or
   of one, read from the jobs' state directories, so a job whose
   project is gone or whose runs were pruned still lists them: key,
-  end, the run that set it and its reason. A watch that stays silent
+  end, its count ceiling, the run that set it and its reason. A watch that stays silent
   while its source is noisy is often one whose items are snoozed.
   `ags show <run>` lists the active snoozes that run set (`snoozed`
   lines, `snoozed` in JSON).

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -29,12 +30,20 @@ type Snooze struct {
 	Key    string    `json:"key,omitempty"`
 	At     time.Time `json:"at"`
 	Until  time.Time `json:"until"`
+	Above  *int64    `json:"above,omitempty"`
 	Run    string    `json:"run"`
 	Reason string    `json:"reason,omitempty"`
 }
 
 func (s Snooze) ActiveAt(now time.Time) bool {
 	return now.Before(s.Until)
+}
+
+func (s Snooze) HoldsAt(now time.Time, count *int64) bool {
+	if s.Above != nil && count != nil && *count >= *s.Above {
+		return false
+	}
+	return s.ActiveAt(now)
 }
 
 func (s Snooze) Covers(entry seenKey) bool {
@@ -51,6 +60,7 @@ func (a *App) snooze(args []string) (result, error) {
 	f := newFlags("snooze")
 	forText := f.String("for", "", "")
 	reason := f.String("reason", "", "")
+	aboveText := f.String("above", "", "")
 	if err := f.parse(args, 2, 1<<20); err != nil {
 		return result{}, err
 	}
@@ -60,6 +70,14 @@ func (a *App) snooze(args []string) (result, error) {
 	d, err := config.ParseDuration(*forText)
 	if err != nil || d <= 0 {
 		return result{}, usageError("--for: expected a duration such as 12h or 7d, got %q", *forText)
+	}
+	var above *int64
+	if *aboveText != "" {
+		n, err := strconv.ParseInt(*aboveText, 10, 64)
+		if err != nil || n <= 0 {
+			return result{}, usageError("--above: expected a positive count, got %q", *aboveText)
+		}
+		above = &n
 	}
 	why := strings.TrimSpace(*reason)
 	if len(why) > reasonLimit {
@@ -92,7 +110,7 @@ func (a *App) snooze(args []string) (result, error) {
 	err = updateSnoozed(jobDir, func(file snoozedFile) snoozedFile {
 		pruneSnoozed(file, seen, now)
 		for _, key := range keys {
-			s := Snooze{At: now, Until: now.Add(d), Run: run.ID, Reason: why}
+			s := Snooze{At: now, Until: now.Add(d), Above: above, Run: run.ID, Reason: why}
 			file.Keys[key] = s
 			s.Key = key
 			res.Snoozed = append(res.Snoozed, s)
@@ -115,12 +133,15 @@ func jobSeen(jobDir string) (seenFile, error) {
 	return seen, err
 }
 
+func (s Snooze) CameBack(key string, seen seenFile) bool {
+	entry, ok := seen.Keys[key]
+	return ok && !s.Covers(entry)
+}
+
 func pruneSnoozed(file snoozedFile, seen seenFile, now time.Time) {
 	for key, s := range file.Keys {
-		if s.ActiveAt(now) {
-			continue
-		}
-		if entry, ok := seen.Keys[key]; !ok || !s.Covers(entry) {
+		_, known := seen.Keys[key]
+		if s.CameBack(key, seen) || (!s.ActiveAt(now) && !known) {
 			delete(file.Keys, key)
 		}
 	}
@@ -174,9 +195,13 @@ func ActiveSnoozes(jobDir string, now time.Time) ([]Snooze, error) {
 	if err != nil {
 		return nil, err
 	}
+	seen, err := jobSeen(jobDir)
+	if err != nil {
+		return nil, err
+	}
 	var out []Snooze
 	for key, s := range file.Keys {
-		if s.ActiveAt(now) {
+		if s.ActiveAt(now) && !s.CameBack(key, seen) {
 			s.Key = key
 			out = append(out, s)
 		}
@@ -224,7 +249,7 @@ func (a *App) snoozes(args []string) (result, error) {
 	views := []SnoozesView{}
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "JOB\tKEY\tUNTIL\tRUN\tREASON")
+	fmt.Fprintln(w, "JOB\tKEY\tUNTIL\tABOVE\tRUN\tREASON")
 	for _, file := range dirs {
 		jobDir := filepath.Dir(file)
 		p, j := filepath.Base(filepath.Dir(jobDir)), filepath.Base(jobDir)
@@ -237,7 +262,7 @@ func (a *App) snoozes(args []string) (result, error) {
 		}
 		for _, s := range active {
 			views = append(views, SnoozesView{Project: p, Job: j, Snooze: s})
-			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\n", p, j, s.Key, s.Until.Local().Format("2006-01-02 15:04"), s.Run, orDash(s.Reason))
+			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\t%s\n", p, j, s.Key, s.Until.Local().Format("2006-01-02 15:04"), s.AboveText(), s.Run, orDash(s.Reason))
 		}
 	}
 	w.Flush()
@@ -245,4 +270,11 @@ func (a *App) snoozes(args []string) (result, error) {
 		return result{data: views, text: "no active snooze\n"}, nil
 	}
 	return result{data: views, text: b.String()}, nil
+}
+
+func (s Snooze) AboveText() string {
+	if s.Above == nil {
+		return "-"
+	}
+	return strconv.FormatInt(*s.Above, 10)
 }

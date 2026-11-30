@@ -324,6 +324,9 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 	}
 	for _, s := range v.Snoozed {
 		fmt.Fprintf(&b, "snoozed   %s until %s", s.Key, s.Until.Local().Format("2006-01-02 15:04"))
+		if s.Above != nil {
+			fmt.Fprintf(&b, " or %d", *s.Above)
+		}
 		if s.Reason != "" {
 			fmt.Fprintf(&b, ": %s", s.Reason)
 		}

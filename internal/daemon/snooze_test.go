@@ -28,7 +28,7 @@ func handedOffWatch(t *testing.T) (*World, Run, time.Time) {
 	return w, runs[0], hour
 }
 
-func nextPrecheck(w *World, at time.Time, keys ...string) string {
+func nextPrecheckThatGoesThrough(w *World, at time.Time, keys ...string) string {
 	w.Now = at
 	w.Env["AGS_JOB_STATE_DIR"] = filepath.Join(w.Paths.JobsDir(), "proj", "watch")
 	w.Env["AGS_STAGED_STATE_DIR"] = filepath.Join(w.Root, "staged-"+at.Format("20060102T150405"))
@@ -37,7 +37,9 @@ func nextPrecheck(w *World, at time.Time, keys ...string) string {
 		delete(w.Env, "AGS_JOB_STATE_DIR")
 		delete(w.Env, "AGS_STAGED_STATE_DIR")
 	}()
-	return w.MustCLI(append([]string{"seen"}, keys...)...).Stdout
+	out := w.MustCLI(append([]string{"seen"}, keys...)...).Stdout
+	os.Rename(filepath.Join(w.Env["AGS_STAGED_STATE_DIR"], "ags-seen.json"), filepath.Join(w.Env["AGS_JOB_STATE_DIR"], "ags-seen.json"))
+	return out
 }
 
 func TestASnoozedKeyStaysOutOfAgsSeenUntilItsSnoozeEnds(t *testing.T) {
@@ -51,10 +53,10 @@ func TestASnoozedKeyStaysOutOfAgsSeenUntilItsSnoozeEnds(t *testing.T) {
 		t.Fatalf("expected the run to show the snooze its agent set, got:\n%s", out)
 	}
 
-	if out := nextPrecheck(w, handedOff.Add(24*time.Hour), "ISSUE-1", "ISSUE-2", "ISSUE-3"); out != "ISSUE-3\n" {
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(24*time.Hour), "ISSUE-1", "ISSUE-2", "ISSUE-3"); out != "ISSUE-3\n" {
 		t.Fatalf("expected only the new alert within the snooze, got %q", out)
 	}
-	if out := nextPrecheck(w, handedOff.Add(8*24*time.Hour), "ISSUE-1", "ISSUE-2"); out != "ISSUE-1\n" {
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(8*24*time.Hour), "ISSUE-1", "ISSUE-2"); out != "ISSUE-1\n" {
 		t.Fatalf("expected the snoozed alert back once the snooze ended, the other one still seen, got %q", out)
 	}
 }
@@ -81,5 +83,50 @@ func TestASnoozeOfAnUnknownRunIsRefused(t *testing.T) {
 		if res := other.CLI("snooze", id, "ISSUE-1", "--for", "7d"); res.Exit == 0 || !strings.Contains(res.Stderr, "not found") {
 			t.Fatalf("expected %s refused under another AGS_HOME, got %+v", id, res)
 		}
+	}
+}
+
+func TestASnoozedKeyComesBackEarlyOnceItsCountPassesTheThreshold(t *testing.T) {
+	w, run, handedOff := handedOffWatch(t)
+	w.Now = handedOff.Add(10 * time.Minute)
+	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "7d", "--above", "1000")
+
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(time.Hour), "--counted", "ISSUE-1 120", "ISSUE-2 5"); out != "" {
+		t.Fatalf("expected nothing below the threshold, got %q", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(2*time.Hour), "--counted", "ISSUE-1 1500", "ISSUE-2 5"); out != "ISSUE-1 1500\n" {
+		t.Fatalf("expected the snoozed key back with its count once past the threshold, got %q", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(3*time.Hour), "--counted", "ISSUE-1 1600"); out != "" {
+		t.Fatalf("expected the key handed over once only after it came back, got %q", out)
+	}
+	if out := w.MustCLI("snoozes", "proj/watch").Stdout; strings.Contains(out, "ISSUE-1") {
+		t.Fatalf("expected a snooze ended by its count no longer listed, got:\n%s", out)
+	}
+}
+
+func TestAKeyBackInTheSecondOfItsSnoozeIsHandedOverOnce(t *testing.T) {
+	w, run, handedOff := handedOffWatch(t)
+	w.Now = handedOff.Add(10 * time.Minute)
+	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "7d", "--above", "1000")
+
+	if out := nextPrecheckThatGoesThrough(w, w.Now, "--counted", "ISSUE-1 1500"); out != "ISSUE-1 1500\n" {
+		t.Fatalf("expected the key back past its threshold, got %q", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, w.Now, "--counted", "ISSUE-1 1600"); out != "" {
+		t.Fatalf("expected the key handed over once, even within the second of its snooze, got %q", out)
+	}
+}
+
+func TestASnoozeOverOnceItsKeyCameBackNoLongerHoldsItAfterItsTTL(t *testing.T) {
+	w, run, handedOff := handedOffWatch(t)
+	w.Now = handedOff.Add(10 * time.Minute)
+	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "7d", "--above", "1000")
+
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(time.Hour), "--ttl", "1d", "--counted", "ISSUE-1 1500"); out != "ISSUE-1 1500\n" {
+		t.Fatalf("expected the key back past its threshold, got %q", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(26*time.Hour), "--ttl", "1d", "--counted", "ISSUE-1 120"); out != "ISSUE-1 120\n" {
+		t.Fatalf("expected the key back after its TTL, its snooze over since it came back, got %q", out)
 	}
 }
