@@ -479,6 +479,13 @@ usage.
   runs) keeps its memory of what is noise at the source (an ignore
   or mute there), a snooze on one machine being unknown to the
   others.
+- `ags snoozes [project[/job]]`: the active snoozes, of every job or
+  of one, read from the jobs' state directories, so a job whose
+  project is gone or whose runs were pruned still lists them: key,
+  end, the run that set it and its reason. A watch that stays silent
+  while its source is noisy is often one whose items are snoozed.
+  `ags show <run>` lists the active snoozes that run set (`snoozed`
+  lines, `snoozed` in JSON).
 - `ags report <run> --status done|nothing|failed|blocked --summary
   text [--ref r]`: the agent's outcome, written into the run's
   `run.json` and logged in `daemon.log`. `done`: the work is done,

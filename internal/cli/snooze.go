@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
@@ -187,4 +188,61 @@ func ActiveSnoozes(jobDir string, now time.Time) ([]Snooze, error) {
 		return out[i].Key < out[j].Key
 	})
 	return out, nil
+}
+
+func snoozesOf(jobDir, runID string, now time.Time) []Snooze {
+	active, _ := ActiveSnoozes(jobDir, now)
+	var out []Snooze
+	for _, s := range active {
+		if s.Run == runID {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+type SnoozesView struct {
+	Project string `json:"project"`
+	Job     string `json:"job"`
+	Snooze
+}
+
+func (a *App) snoozes(args []string) (result, error) {
+	f := newFlags("snoozes")
+	if err := f.parse(args, 0, 1); err != nil {
+		return result{}, err
+	}
+	var project, job string
+	if len(f.positional) == 1 {
+		project, job = splitTarget(f.positional[0])
+	}
+	dirs, err := filepath.Glob(filepath.Join(a.paths.JobsDir(), "*", "*", SnoozedFileName))
+	if err != nil {
+		return result{}, err
+	}
+	now := a.Now()
+	views := []SnoozesView{}
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "JOB\tKEY\tUNTIL\tRUN\tREASON")
+	for _, file := range dirs {
+		jobDir := filepath.Dir(file)
+		p, j := filepath.Base(filepath.Dir(jobDir)), filepath.Base(jobDir)
+		if (project != "" && p != project) || (job != "" && j != job) {
+			continue
+		}
+		active, err := ActiveSnoozes(jobDir, now)
+		if err != nil {
+			return result{}, failure(CodeError, "%v", err)
+		}
+		for _, s := range active {
+			views = append(views, SnoozesView{Project: p, Job: j, Snooze: s})
+			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\n", p, j, s.Key, s.Until.Local().Format("2006-01-02 15:04"), s.Run, orDash(s.Reason))
+		}
+	}
+	w.Flush()
+	if len(views) == 0 {
+		return result{data: views, text: "no active snooze\n"}, nil
+	}
+	return result{data: views, text: b.String()}, nil
 }

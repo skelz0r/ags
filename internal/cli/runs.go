@@ -264,8 +264,10 @@ func (a *App) show(args []string) (result, error) {
 	if err != nil {
 		return result{}, failure(CodeNotFound, "%v", err)
 	}
+	view := runView(store, r)
+	view.Snoozed = snoozesOf(store.JobStateDir(r), r.ID, a.Now())
 	d := runDetail{
-		RunView:     runView(store, r),
+		RunView:     view,
 		Prompt:      store.ReadRunFile(r, "prompt.md"),
 		PrecheckLog: store.ReadRunFile(r, "precheck.log"),
 		Stdout:      store.ReadRunFile(r, "stdout"),
@@ -319,6 +321,13 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 		}
 	case v.ReportLabel() == "awaited":
 		b.WriteString("report    awaited: the agent has not run ags report yet\n")
+	}
+	for _, s := range v.Snoozed {
+		fmt.Fprintf(&b, "snoozed   %s until %s", s.Key, s.Until.Local().Format("2006-01-02 15:04"))
+		if s.Reason != "" {
+			fmt.Fprintf(&b, ": %s", s.Reason)
+		}
+		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "dir       %s\n", v.Dir)
 	for _, section := range []struct{ name, body string }{{"prompt", prompt}, {"precheck", precheck}, {"stdout", stdout}, {"stderr", stderr}} {

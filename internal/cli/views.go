@@ -56,6 +56,7 @@ type RunView struct {
 	Report          *state.Report `json:"report,omitempty"`
 	PrecheckSeconds float64       `json:"precheck_seconds,omitempty"`
 	Warnings        []string      `json:"warnings,omitempty"`
+	Snoozed         []Snooze      `json:"snoozed,omitempty"`
 	Dir             string        `json:"dir"`
 }
 
