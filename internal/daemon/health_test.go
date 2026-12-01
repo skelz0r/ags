@@ -156,8 +156,8 @@ func TestAPrecheckThatSkipsWithoutAReasonIsAWarningNotAFailure(t *testing.T) {
 		t.Fatalf("expected ags doctor to warn about a skip without reason, got %+v", c)
 	}
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--status"] != "info" || post.Flags["--title"] != "proj/watch : skips sans raison" {
-		t.Fatalf("expected an info item, got %+v", post)
+	if post.Flags["--status"] != "unread" || post.Flags["--title"] != "proj/watch : skips sans raison" {
+		t.Fatalf("expected an item to read, not one shown as work in progress, got %+v", post)
 	}
 }
 
@@ -197,5 +197,54 @@ func TestAWeeklyRunCutShortDuringItsPrecheckIsAFailure(t *testing.T) {
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
 	if !strings.Contains(post.Flags["--description"], "le daemon s'est arrêté pendant le run") {
 		t.Fatalf("expected the item to blame the restart, not the command, got %q", post.Flags["--description"])
+	}
+}
+
+func TestAnAdvisoryItemArchivedByTheUserDoesNotComeBackEveryHour(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile(healthJob("0 * * * *", "record", `echo "warning: time budget spent, $$ advisories left"; exit 1`))
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 8, 59, 30), At(19, 12, 1, 0), 30*time.Second)
+
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+}
+
+func TestAnAdvisoryItemPostedAsWorkInProgressIsPostedAgainAsAnItemToRead(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile(healthJob("0 * * * *", "record", `echo "warning: time budget spent, 2 advisories left"; exit 1`))
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 8, 59, 30), At(19, 9, 1, 0), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+
+	raw, err := os.ReadFile(w.Paths.StateFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(w.Paths.StateFile(), strings.Replace(string(raw), `"status": "unread",`, "", 1))
+	w.TickEvery(d, At(19, 9, 1, 30), At(19, 9, 2, 0), 30*time.Second)
+
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[1:], "unread")
+}
+
+func TestAnAdvisoryItemOffersTheDiagnosisOfTheJobAsItIsNowAfterAnEdit(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	job := healthJob("0 * * * *", "record", `echo "warning: time budget spent, $$ advisories left"; exit 1`)
+	w.SharedFile(job)
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 8, 59, 30), At(19, 9, 1, 0), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+
+	w.SharedFile(strings.Replace(job, "Handle {precheck.output}.", "Handle {precheck.output} carefully.", 1))
+	w.MustCLI("approve", "proj/watch", "--yes")
+	w.TickEvery(d, At(19, 9, 1, 30), At(19, 10, 2, 0), 30*time.Second)
+
+	if res := w.CLI("action", "ags:proj:watch", "--label", "Diagnostiquer"); res.Exit != 0 {
+		t.Fatalf("expected the button of the item to diagnose the edited job, got %+v", res)
 	}
 }

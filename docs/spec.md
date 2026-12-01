@@ -926,15 +926,24 @@ last 24 h:
     run, so the next occurrence does not hide it. A problem older than
     7 days opens no item; an item already open stays open until
     resolved.
-  - `waiting` when you have to act, `info` for `missed`, the advisory
-    signals and the daemon's health. A health item, in French, says
+  - `waiting` when you have to act, `unread` (« À lire ») for
+    `missed`, the advisory signals and the daemon's health: a notice
+    the user reads and archives, never `info`, which navette shows as
+    work in progress (« En cours ») and would leave there for days. A
+    health item, in French, says
     what the signal saw and what to do, and offers « Diagnostiquer »
     like a `failed` item; its signature is its kind (and the `ref` for
     `loop`), so a chronic signal is not posted again when its numbers
-    move, beyond the hourly repost of a changed description. The
+    move. An `unread` item is posted again only when its signature,
+    status or actions change (the run an action points at aside), or
+    after a click on one of its options, never for a changed
+    description alone: an item the user archived stays archived until
+    the signal or the job changes. The daemon records the status
+    it posted, so an item posted with another status is posted again
+    once with the right one. The
     description says since when, how many runs and the run id for
-    `ags show`; a new streak posts at once, a growing count at most
-    once an hour. A streak longer than the 30 entries keeps the
+    `ags show`; a new streak posts at once, the growing count of a
+    `waiting` item at most once an hour. A streak longer than the 30 entries keeps the
     start recorded when its item opened.
   - A `precheck_error` item, in French, says how many prechecks failed
     in a row and since when, so the job does not run; the precheck's
