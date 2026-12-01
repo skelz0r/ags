@@ -37,6 +37,7 @@ type NavetteItem struct {
 	Title       string          `json:"title"`
 	Dir         string          `json:"dir,omitempty"`
 	Signature   string          `json:"signature"`
+	Status      string          `json:"status,omitempty"`
 	Since       time.Time       `json:"since,omitempty"`
 	Description string          `json:"description"`
 	PostedAt    time.Time       `json:"posted_at"`

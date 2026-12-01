@@ -317,7 +317,7 @@ jobs:
 	w.TickEvery(d, At(1, 8, 59, 30), At(1, 9, 0, 0), 30*time.Second)
 	w.TickEvery(d, At(10, 9, 30, 0), At(10, 9, 31, 30), 30*time.Second)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:daily"), "info")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:daily"), "unread")
 	if !strings.Contains(post.Flags["--description"], "the last at Sat 10 Oct 09:00") {
 		t.Fatalf("expected the missed occurrences up to today, got %q", post.Flags["--description"])
 	}

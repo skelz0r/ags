@@ -24,7 +24,7 @@ const (
 	navetteLookBack    = 30
 	healthLookBack     = 100
 	navetteWaiting     = "waiting"
-	navetteInfo        = "info"
+	navetteUnread      = "unread"
 	navetteDone        = "done"
 	eventInvalid       = "invalid"
 	eventUnapproved    = "unapproved"
@@ -132,11 +132,12 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 	for key, c := range open {
 		prev, posted := st.Navette[key]
 		same := prev.Description == c.item.Description && slices.Equal(prev.Actions, c.actions)
-		if posted && prev.Signature == c.sig && (same || now.Sub(prev.PostedAt) < NavetteRepostEvery) {
+		archivable := c.item.Status == navetteUnread && prev.Description != "" && slices.EqualFunc(prev.Actions, c.actions, sameButRun)
+		if posted && prev.Signature == c.sig && prev.Status == c.item.Status && (same || archivable || now.Sub(prev.PostedAt) < NavetteRepostEvery) {
 			continue
 		}
 		posts = append(posts, navettePost{item: c.item, record: &state.NavetteItem{
-			Title: c.item.Title, Dir: c.item.Dir, Signature: c.sig, Since: c.since, Description: c.item.Description, PostedAt: now, Actions: c.actions,
+			Title: c.item.Title, Dir: c.item.Dir, Signature: c.sig, Status: c.item.Status, Since: c.since, Description: c.item.Description, PostedAt: now, Actions: c.actions,
 		}})
 	}
 	for key, prev := range st.Navette {
@@ -187,6 +188,11 @@ func (d *Daemon) navetteConditions(st *state.State, now time.Time) (open map[str
 		}
 	}
 	return open, kept
+}
+
+func sameButRun(a, b state.NavetteAction) bool {
+	a.Run, b.Run = "", ""
+	return a == b
 }
 
 func navettePrefix(project string) string { return "ags:" + project + ":" }
@@ -379,7 +385,7 @@ func seriesCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	}
 	switch pb.Kind {
 	case problem.Missed:
-		item.Title, item.Status = key+" missed occurrences", navetteInfo
+		item.Title, item.Status = key+" missed occurrences", navetteUnread
 		item.Description = fmt.Sprintf("%s missed since %s, the last at %s: the Mac was asleep or off, or the daemon stopped.",
 			count, at(since), at(pb.Last))
 	case problem.Failed:

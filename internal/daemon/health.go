@@ -29,7 +29,7 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 		what = fmt.Sprintf("**Precheck instable** : %d erreurs de precheck en 24 h, même si le dernier est passé. Dernière : %s.", pb.Count, inlineCode(firstLine(pb.Latest().Reason)))
 		todo = "regarde ce qui le fait tomber par moments (réseau, timeout, accès) ; s'il s'agit d'une panne passagère d'un service, fais-le sauter plutôt qu'échouer."
 	default:
-		item.Status = navetteInfo
+		item.Status = navetteUnread
 		what, todo = advisoryText(j, pb)
 		item.Title = key + " : " + advisoryTitle(pb.Kind)
 	}
@@ -96,7 +96,7 @@ func machineHealthCondition(st *state.State) (navetteCondition, bool) {
 		item: notify.NavetteItem{
 			Key:         navetteHealthKey,
 			Title:       "ags : santé du daemon",
-			Status:      navetteInfo,
+			Status:      navetteUnread,
 			Description: "Le daemon tourne, mais dans de mauvaises conditions :\n\n" + strings.Join(lines, "\n") + "\n\n`ags doctor` refait ces vérifications. Cet item se ferme tout seul une fois corrigé.",
 		},
 	}, true
