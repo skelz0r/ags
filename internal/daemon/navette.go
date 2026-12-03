@@ -145,7 +145,7 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 			continue
 		}
 		posts = append(posts, navettePost{item: notify.NavetteItem{
-			Key: key, Dir: prev.Dir, Title: prev.Title, Status: navetteDone, Description: d.resolution(key, prev),
+			Key: key, Dir: prev.Dir, Title: prev.Title, Status: navetteDone, Description: d.resolution(key, prev, now),
 		}})
 	}
 	sort.Slice(posts, func(i, j int) bool { return posts[i].item.Key < posts[j].item.Key })
@@ -262,6 +262,9 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 		}
 		if healthKinds[kind] {
 			if pb, found := byKind[kind]; found {
+				if _, held := st.Held(j.Key(), kind, now, pb.Last); held {
+					continue
+				}
 				return healthCondition(p, j, item, pb), true
 			}
 			continue
@@ -594,7 +597,7 @@ func (d *Daemon) noReportCondition(p *config.Project, item notify.NavetteItem, j
 	return navetteCondition{event: eventNoReport, item: item, sig: eventNoReport + ":" + r.ID}, true
 }
 
-func (d *Daemon) resolution(key string, prev state.NavetteItem) string {
+func (d *Daemon) resolution(key string, prev state.NavetteItem, now time.Time) string {
 	event, _, _ := strings.Cut(prev.Signature, ":")
 	switch {
 	case event == eventInvalid:
@@ -625,7 +628,7 @@ func (d *Daemon) resolution(key string, prev state.NavetteItem) string {
 		return "Coupe-circuit refermé : le job transmet de nouveau."
 	}
 	if healthKinds[event] {
-		return "Plus rien à signaler : le signal n'est plus là."
+		return d.healthResolution(j, event, now)
 	}
 	return "Resolved."
 }

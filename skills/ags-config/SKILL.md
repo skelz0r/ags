@@ -194,8 +194,19 @@ the only thing that approves.
 - A rerun (« Relancer »): ags runs the job itself and prints the run;
   a failed run makes `ags action` exit non-zero, nothing more to do:
   the daemon reposts the item with that run, or closes it.
-- A diagnosis (« Diagnostiquer », or a free text on a failing precheck
-  or job): the brief says to load `ags-doctor`; follow it.
+- A diagnosis (« Diagnostiquer », « Diagnostiquer et corriger », or a
+  free text on a failing precheck, a failing job or a health item):
+  the brief says to load `ags-doctor`; follow it. On a health item,
+  a free text that only says the signal is normal for the job (a
+  reason why) is a mute instead: the brief gives the command, with
+  the reason as `--reason`.
+- A mute or a reminder (« C’est normal pour ce job », « Rappeler dans
+  7 jours »): ags records it and the daemon closes the item; close
+  the tab as the last action.
+- A fix of a health item (« Approuver ce diff (…) » under a precheck
+  diff): ags writes the precheck shown to `.ags.yml` and approves it;
+  commit that file alone if the project's rules say so, as the
+  output says, then close the tab.
 - Iterating (« Itérer » or a free text on an approval item): change
   the prompt, precheck or command of the job as the text says,
   following the steps above (`ags validate` until it passes) and the

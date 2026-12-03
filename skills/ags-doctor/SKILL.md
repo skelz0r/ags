@@ -99,8 +99,9 @@ and let the user apply changes to the machine config.
 
 ## Diagnosing from the inbox
 
-A session started by « Diagnostiquer » (or a free text) on an `ags:`
-item of a failing precheck or job gets its brief from `ags action`
+A session started by « Diagnostiquer » or « Diagnostiquer et
+corriger » (or a free text) on an `ags:` item of a failing precheck,
+a failing job or a job health signal gets its brief from `ags action`
 (see `ags-config`): follow it with the steps above, starting from the
 run it names.
 
@@ -115,4 +116,8 @@ run it names.
 - Only the user can fix it (a credential, a paid account, a decision):
   ask with `navette ask --key <key>` what you need, and change nothing
   else.
+- A health signal that is expected for this job (a watcher whose
+  analyses rightly find nothing): do not loosen nor tighten the job,
+  say so with `navette ask --key <key>` and suggest « C’est normal
+  pour ce job ».
 - Never archive nor repost the item: the daemon owns it.

@@ -95,7 +95,7 @@ func TestTheSameItemHandedOffFiveTimesInAWeekIsFlaggedAsALoop(t *testing.T) {
 	w.TickEvery(d, At(23, 10, 0, 0), At(23, 10, 1, 0), 30*time.Second)
 
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--status"] != "waiting" || post.Flags["--title"] != "proj/watch tourne sur le même item" ||
+	if post.Flags["--status"] != "waiting" || post.Flags["--title"] != "proj/watch : traite le même élément en boucle, à corriger ?" ||
 		!strings.Contains(post.Flags["--description"], "https://errors.example.com/issues/42") {
 		t.Fatalf("expected the loop to wait for the user, naming the item, got %+v", post)
 	}
@@ -114,8 +114,8 @@ func TestABurstOfPrecheckErrorsStaysVisibleAfterTheNextSkip(t *testing.T) {
 	w.TickEvery(d, At(19, 8, 12, 0), At(19, 8, 16, 0), time.Minute)
 
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--status"] != "waiting" || post.Flags["--title"] != "proj/watch : precheck instable" ||
-		!strings.Contains(post.Flags["--description"], "3 erreurs de precheck en 24 h") {
+	if post.Flags["--status"] != "waiting" || post.Flags["--title"] != "proj/watch : vérification préalable instable, à fiabiliser ?" ||
+		!strings.Contains(post.Flags["--description"], "3 erreurs de la vérification préalable (precheck) en 24 h") {
 		t.Fatalf("expected the burst to stay in the inbox once the precheck skips again, got %+v", post)
 	}
 	if c, found := doctorChecks(w)["precheck_flaky proj/watch"]; !found || c.OK || c.Warn {
@@ -156,7 +156,7 @@ func TestAPrecheckThatSkipsWithoutAReasonIsAWarningNotAFailure(t *testing.T) {
 		t.Fatalf("expected ags doctor to warn about a skip without reason, got %+v", c)
 	}
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--status"] != "unread" || post.Flags["--title"] != "proj/watch : skips sans raison" {
+	if post.Flags["--status"] != "unread" || post.Flags["--title"] != "proj/watch : saute sans dire pourquoi, rien à faire ou plantage ?" {
 		t.Fatalf("expected an item to read, not one shown as work in progress, got %+v", post)
 	}
 }
@@ -171,7 +171,7 @@ func TestAPrecheckThatSkipsWithWarningsIsReported(t *testing.T) {
 	w.TickEvery(d, At(19, 9, 0, 0), At(19, 9, 1, 0), 30*time.Second)
 
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--title"] != "proj/watch : skips avec avertissements" || !strings.Contains(post.Flags["--description"], "time budget spent") {
+	if post.Flags["--title"] != "proj/watch : saute en signalant un problème, à corriger ?" || !strings.Contains(post.Flags["--description"], "time budget spent") {
 		t.Fatalf("expected the warning in the inbox, got %+v", post)
 	}
 }
@@ -244,7 +244,7 @@ func TestAnAdvisoryItemOffersTheDiagnosisOfTheJobAsItIsNowAfterAnEdit(t *testing
 	w.MustCLI("approve", "proj/watch", "--yes")
 	w.TickEvery(d, At(19, 9, 1, 30), At(19, 10, 2, 0), 30*time.Second)
 
-	if res := w.CLI("action", "ags:proj:watch", "--label", "Diagnostiquer"); res.Exit != 0 {
+	if res := w.CLI("action", "ags:proj:watch", "--label", "Diagnostiquer et corriger"); res.Exit != 0 {
 		t.Fatalf("expected the button of the item to diagnose the edited job, got %+v", res)
 	}
 }

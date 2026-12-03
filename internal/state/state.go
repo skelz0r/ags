@@ -51,6 +51,9 @@ const (
 	ActionDiagnose = "diagnose"
 	ActionResume   = "resume"
 	ActionRaise    = "raise"
+	ActionMute     = "mute"
+	ActionSnooze   = "snooze"
+	ActionFix      = "fix"
 )
 
 type NavetteAction struct {
@@ -59,6 +62,8 @@ type NavetteAction struct {
 	Job         string `json:"job"`
 	Fingerprint string `json:"fingerprint"`
 	Run         string `json:"run,omitempty"`
+	Signal      string `json:"signal,omitempty"`
+	Precheck    string `json:"precheck,omitempty"`
 }
 
 func (n NavetteItem) Action(label string) (NavetteAction, bool) {
@@ -86,6 +91,7 @@ type State struct {
 	Unavailable     map[string]Outage      `json:"unavailable,omitempty"`
 	Handoffs        map[string]*Handoffs   `json:"handoffs,omitempty"`
 	Circuits        map[string]*Circuit    `json:"circuits,omitempty"`
+	Holds           map[string]SignalHold  `json:"holds,omitempty"`
 	Daemon          Daemon                 `json:"daemon"`
 	LastPrune       time.Time              `json:"last_prune"`
 }

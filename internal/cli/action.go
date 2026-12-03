@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ func (a *App) action(args []string) (result, error) {
 	f := newFlags("action")
 	label := f.String("label", "", "")
 	freeText := f.Bool("free-text", false, "")
+	reason := f.String("reason", "", "")
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
@@ -55,6 +57,12 @@ func (a *App) action(args []string) (result, error) {
 	if t.job.Fingerprint != act.Fingerprint {
 		return result{}, failure(CodeStale, "%s changed since the item offered this action: nothing run, the daemon posts the item again", act.Job)
 	}
+	if *reason != "" && act.Kind != state.ActionMute {
+		return result{}, usageError("usage: --reason goes with the option that mutes a signal only, nothing run")
+	}
+	if len(*reason) > reasonLimit {
+		return result{}, usageError("--reason is %d bytes, over %d: a sentence, nothing run", len(*reason), reasonLimit)
+	}
 	view := actionView{Key: key, Label: *label, Kind: act.Kind, Job: act.Job}
 	switch act.Kind {
 	case state.ActionApprove:
@@ -85,6 +93,30 @@ func (a *App) action(args []string) (result, error) {
 			text = strings.Join(closed, "\n")
 		}
 		return result{data: view, text: text}, nil
+	case state.ActionMute, state.ActionSnooze:
+		hold := state.SignalHold{Kind: state.HoldMuted, At: a.Now(), Reason: strings.TrimSpace(*reason)}
+		text := fmt.Sprintf("muted %s on %s: the daemon closes the item, ags unmute %s %s brings the signal back", act.Signal, act.Job, act.Job, act.Signal)
+		if act.Kind == state.ActionSnooze {
+			hold = state.SignalHold{Kind: state.HoldSnoozed, At: a.Now(), Until: a.Now().AddDate(0, 0, SignalSnoozeDays)}
+			text = fmt.Sprintf("snoozed %s on %s until %s: the daemon closes the item and posts it again then if the signal is still there", act.Signal, act.Job, hold.Until.Local().Format(time.RFC3339))
+		}
+		if err := store.Update(func(st *state.State) error {
+			st.Hold(act.Job, act.Signal, hold)
+			return nil
+		}); err != nil {
+			return result{}, err
+		}
+		repostAfter(store, key, time.Time{})
+		view.Brief = text + "\n" + closeTab
+		return result{data: view, text: view.Brief}, nil
+	case state.ActionFix:
+		brief, err := a.applyFix(store, t, act)
+		if err != nil {
+			return result{}, err
+		}
+		repostAfter(store, key, time.Time{})
+		view.Approved, view.Brief = true, brief
+		return result{data: view, text: brief}, nil
 	case state.ActionRerun:
 		res, err := a.runJob([]string{act.Job})
 		repostAfter(store, key, time.Time{})
@@ -93,9 +125,54 @@ func (a *App) action(args []string) (result, error) {
 	return result{}, failure(CodeStale, "action %q of %s is unknown to this ags: nothing run", act.Kind, key)
 }
 
+const (
+	SignalSnoozeDays = 7
+	closeTab         = `Close this tab as your very last action: herdr tab close "$HERDR_TAB_ID" if HERDR_ENV=1, else tmux kill-window -t "$TMUX_PANE".`
+)
+
 func approvedBrief(job string) string {
-	return fmt.Sprintf(`approved %s: nothing left to do in this session, the daemon closes the item.
-Close this tab as your very last action: herdr tab close "$HERDR_TAB_ID" if HERDR_ENV=1, else tmux kill-window -t "$TMUX_PANE".`, job)
+	return fmt.Sprintf("approved %s: nothing left to do in this session, the daemon closes the item.\n%s", job, closeTab)
+}
+
+func (a *App) applyFix(store *state.Store, t *target, act state.NavetteAction) (string, error) {
+	j := t.job
+	if !j.NeedsApproval() || slices.Contains(j.LocalOverrides, "precheck") {
+		return "", failure(CodeStale, "the precheck of %s no longer comes from %s: nothing run", act.Job, t.project.SharedFile)
+	}
+	st, err := store.Read()
+	if err != nil {
+		return "", err
+	}
+	wasApproved := st.Approved(j)
+	if _, err := a.writeEdit(t, t.project.SharedFile, config.SetJobField(j.Name, "precheck", act.Precheck)); err != nil {
+		return "", err
+	}
+	reloaded, err := a.resolve(act.Job, true)
+	if err != nil {
+		return "", failure(CodeStale, "%s cannot be loaded after its fix: %v", act.Job, err)
+	}
+	fixed := reloaded.job
+	if fixed.Precheck != act.Precheck {
+		return "", failure(CodeStale, "%s did not take the fixed precheck: check %s", act.Job, t.project.SharedFile)
+	}
+	if wasApproved {
+		if err := approveJobs(store, []*config.Job{fixed}, a.Now()); err != nil {
+			return "", err
+		}
+	}
+	if err := store.Update(func(st *state.State) error {
+		st.Hold(act.Job, act.Signal, state.SignalHold{Kind: state.HoldFixed, At: a.Now()})
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	approved := "approved the new version"
+	if !wasApproved {
+		approved = "the job was not approved before, so its new version waits for ags approve"
+	}
+	return fmt.Sprintf(`fixed the precheck of %s in %s, %s: the daemon closes the item.
+Commit that file alone if the project's rules say so (git status first, never other changes), with a message such as "Make the precheck of %s say why it skips".
+%s`, act.Job, t.project.SharedFile, approved, j.Name, closeTab), nil
 }
 
 func iterateBrief(key, job, label string) string {
@@ -121,7 +198,20 @@ func diagnoseBrief(key string, act state.NavetteAction, label string, item state
 	return fmt.Sprintf(`Diagnose why %[1]s stopped working, %[3]s: load the ags-doctor skill and start from its run, ags show %[2]s.
 A fix in the job (its precheck, prompt or command) goes in the shared .ags.yml only, never .ags.local.yml, and is never approved here: the daemon posts it on this item for the user to approve.
 A fix outside the job (an access, a network, a script of the project): once done, run %[5]s to check it, the daemon updates the item with the result.
-Nothing to fix from here (a credential only the user has): say what they must do with navette ask --key %[4]s.`, act.Job, act.Run, asked, key, check)
+Nothing to fix from here (a credential only the user has): say what they must do with navette ask --key %[4]s.%[6]s`, act.Job, act.Run, asked, key, check, muteHint(key, label, item))
+}
+
+func muteHint(key, label string, item state.NavetteItem) string {
+	if label != "" {
+		return ""
+	}
+	for _, other := range item.Actions {
+		if other.Kind == state.ActionMute && other.Label != "" {
+			return fmt.Sprintf(`
+Before diagnosing: if the free text only says this signal is normal or expected for this job (« c'est normal », « faux positif », a reason why), do not diagnose: run ags action %s --label %q --reason '<that reason, one sentence, without single quotes>', which mutes the signal and closes the item, then close this tab as your very last action.`, key, other.Label)
+		}
+	}
+	return ""
 }
 
 func repostAfter(store *state.Store, key string, posted time.Time) {

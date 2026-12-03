@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -542,7 +542,7 @@ usage.
   refused: such a session approves only the version of its click.
   So is `ags add --approve` there, and `ags new` leaves the job it
   writes unapproved instead of approving it.
-- `ags action <inbox item key> --label <label>|--free-text`: carry
+- `ags action <inbox item key> --label <label> [--reason text]|--free-text`: carry
   out the action a click (the label of an option, a flag value so that
   no label reads as a flag) or a free text (`--free-text`, the text
   itself never passed) asks on a navette item of the daemon, from the
@@ -552,8 +552,15 @@ usage.
   a job whose fingerprint changed since the item was posted runs
   nothing, exits non-zero and says so. An action ags carries out
   itself (approve) prints its result; one that needs the session
-  (iterate) prints the brief the session follows. Refused inside a run,
-  like the editing commands.
+  (iterate) prints the brief the session follows. `--reason` (500
+  bytes at most) goes only with the label that mutes a health signal,
+  and is stored with the mute. Refused inside a run, like the editing
+  commands.
+- `ags unmute <project/job> [signal]`: bring back the health signals
+  of a job muted or snoozed from the inbox (all of them, or the one
+  named, such as `unproductive`); `ags unmute --list` lists the muted
+  and snoozed signals of every job, with since when, until when and
+  the reason.
 - `ags install`, `ags uninstall`: the service (LaunchAgent on macOS,
   systemd user unit on Linux, with the PATH of the installing shell)
   and skills linked into `~/.claude/skills`. The
@@ -933,9 +940,40 @@ last 24 h:
     `missed`, the advisory signals and the daemon's health: a notice
     the user reads and archives, never `info`, which navette shows as
     work in progress (« En cours ») and would leave there for days. A
-    health item, in French, says
-    what the signal saw and what to do, and offers « Diagnostiquer »
-    like a `failed` item; its signature is its kind (and the `ref` for
+    health item, in French and without jargon left unexplained, opens
+    by saying it is about the health of an automation, not work to
+    do; its title states the consequence and asks a question
+    (« dotfiles/cve-watch : 3 transmissions sur 4 sans suite, normal ou
+    filtre trop large ? »); its body says what happens, why it matters
+    and the risk of ignoring it, then lists the runs behind the signal,
+    one line each (run id, date, status, and for a report its status
+    and summary cut at 100 characters; 5 at most, then how many
+    more), then what to do. It offers « Diagnostiquer et corriger »
+    (`diagnose`), « C’est normal pour ce job » (`mute`, the signal is
+    left out of this job's items, `ags attention` and `ags doctor`
+    until `ags unmute`) and « Rappeler dans 7 jours » (`snooze`, the
+    item closes and comes back 7 calendar days later if the signal is
+    still there; `ags attention` and `ags doctor` still show it). The
+    apostrophe of the mute label is typographic: a label holding a
+    straight quote is none the dispatched session may pass. A click
+    carries a label only, a free text comes alone: the brief of a free
+    text on a health item says to mute with the text as `--reason`
+    when it only says the signal is normal, and to diagnose otherwise.
+    A muted or snoozed signal closes its item at the next tick, saying
+    so (with the reason, or the date of the reminder). A `silent_skip`
+    whose precheck comes from the shared `.ags.yml` (not overridden in
+    `.ags.local.yml`) and has a mechanical fix gets that fix as a
+    `diff` block and a first option « Approuver ce diff (<first 12
+    characters of the fingerprint>) » (`fix`): `ags action` writes
+    the fixed precheck to `.ags.yml`, approves the new version when
+    the old one was approved (the user approved that very diff), holds
+    the signal until a later skip, and tells the session to commit the
+    file if the project's rules say so. The mechanical fixes: a line
+    `exit 1` gets `echo 'rien à faire (ligne N du precheck)'` before
+    it, a line ending `|| exit 1` gets that echo in a group, and a
+    last line that is a bare `test …` or `[ … ]` gets
+    `|| { echo 'rien à faire : <the test> est faux'; exit 1; }`.
+    Its signature is its kind (and the `ref` for
     `loop`), so a chronic signal is not posted again when its numbers
     move. An `unread` item is posted again only when its signature,
     status or actions change (the run an action points at aside), or
@@ -1002,8 +1040,10 @@ last 24 h:
   - Actions by local table: only a label goes through the navette
     server, never a command. When an item is posted with options, the
     daemon records in `state.json` (`navette.<key>.actions`) what each
-    label does (`approve`, `iterate`, `rerun`, `diagnose`, and on a
-    circuit item `resume` or `raise`), with the job and its full
+    label does (`approve`, `iterate`, `rerun`, `diagnose`, on a
+    circuit item `resume` or `raise`, on a health item `mute`,
+    `snooze` and `fix` with the signal, and for `fix` the fixed
+    precheck), with the job and its full
     fingerprint, and what a free text does (the entry without label).
     The dispatched session runs `ags action <key> --label '<label>'`
     (or `--free-text`), which carries out that entry and nothing else:

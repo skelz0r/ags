@@ -113,7 +113,8 @@ func init() {
 		"report":     {run: (*App).report, summary: "report <run> --status done|nothing|failed|blocked --summary text [--ref r]"},
 		"pause":      {run: (*App).pause, editing: true, summary: "pause <project[/job]>"},
 		"resume":     {run: (*App).resume, editing: true, summary: "resume <project[/job]>"},
-		"action":     {run: (*App).action, editing: true, summary: "action <inbox item key> --label <label>|--free-text"},
+		"action":     {run: (*App).action, editing: true, summary: "action <inbox item key> --label <label> [--reason text]|--free-text"},
+		"unmute":     {run: (*App).unmute, editing: true, summary: "unmute <project/job> [signal] | --list"},
 		"approve":    {run: (*App).approve, editing: true, summary: "approve <project[/job]> [--yes] [--fingerprints f1,f2]"},
 		"new":        {run: (*App).newJob, editing: true, summary: "new <project/job> --schedule cron --prompt text [--local] [--command c] [--precheck sh]"},
 		"edit":       {run: (*App).edit, editing: true, summary: "edit <project/job>"},
@@ -205,7 +206,7 @@ func (a *App) refuseInsideRun(name string) error {
 	return nil
 }
 
-var commandOrder = []string{"add", "remove", "projects", "validate", "jobs", "next", "run", "runs", "show", "feed", "report", "seen", "snooze", "snoozes", "pause", "resume", "approve", "action", "new", "edit", "delete", "install", "uninstall", "daemon", "doctor", "attention", "completion"}
+var commandOrder = []string{"add", "remove", "projects", "validate", "jobs", "next", "run", "runs", "show", "feed", "report", "seen", "snooze", "snoozes", "pause", "resume", "approve", "action", "unmute", "new", "edit", "delete", "install", "uninstall", "daemon", "doctor", "attention", "completion"}
 
 func helpText() string {
 	var b strings.Builder
