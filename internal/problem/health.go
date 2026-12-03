@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/state"
@@ -35,6 +36,7 @@ const (
 	UnproductiveWindow = 14 * 24 * time.Hour
 	UnproductiveIdle   = 3
 	UnproductiveShare  = 0.6
+	ArguedSummary      = 80
 
 	SlowSamples = 5
 	SlowShare   = 0.75
@@ -206,16 +208,26 @@ func (j Job) unproductive() (Problem, bool) {
 			continue
 		}
 		reports = append(reports, r)
-		if r.Report.Status == state.ReportNothing || r.Report.Status == state.ReportBlocked {
+		if Idle(r.Report) {
 			idle = append(idle, r)
 		}
 	}
 	if len(idle) < UnproductiveIdle || float64(len(idle)) < UnproductiveShare*float64(len(reports)) {
 		return Problem{}, false
 	}
-	return Problem{Kind: Unproductive, Runs: idle, Count: len(idle),
+	return Problem{Kind: Unproductive, Runs: idle, Count: len(idle), Total: len(reports),
 		Since: idle[len(idle)-1].Report.At, Last: idle[0].Report.At,
-		Detail: fmt.Sprintf("%d of its last %d reports in 14 days say nothing or blocked: the precheck lets through what the agent then drops", len(idle), len(reports))}, true
+		Detail: fmt.Sprintf("%d of its last %d reports in 14 days are blocked, or nothing without an analysis: the precheck lets through what the agent then drops", len(idle), len(reports))}, true
+}
+
+func Idle(r *state.Report) bool {
+	switch r.Status {
+	case state.ReportBlocked:
+		return true
+	case state.ReportNothing:
+		return utf8.RuneCountInString(strings.TrimSpace(r.Summary)) < ArguedSummary
+	}
+	return false
 }
 
 func PrecheckDuration(r *state.Run) (time.Duration, bool) {

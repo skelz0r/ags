@@ -29,6 +29,7 @@ type Problem struct {
 	Since  time.Time
 	Last   time.Time
 	Count  int
+	Total  int
 	ToEnd  bool
 	Detail string
 	Ref    string

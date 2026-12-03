@@ -627,8 +627,11 @@ usage.
       looks the same); `skip_warnings`, that skip's reason holds lines
       starting with `warning:`, or warnings the precheck wrote to
       `$AGS_PRECHECK_WARNINGS`; `unproductive`, at least 3 of its
-      reports of the last 14 days say `nothing` or `blocked`, and they
-      are at least 60 % of them; `slow_precheck`, over at least 5
+      reports of the last 14 days are `blocked`, or `nothing` with a
+      summary under 80 characters (an empty or bare « nothing new »),
+      and they are at least 60 % of them: a `nothing` that explains its
+      conclusion is an agent that did its job, as a watcher that
+      analysed an advisory and found it does not apply; `slow_precheck`, over at least 5
       prechecks of the last 7 days, the 95th percentile of their
       duration (`precheck_seconds`) is above 75 % of the job's
       precheck timeout. A folded series of skips is one sample, its
