@@ -35,7 +35,7 @@ commands:
     timeout: 45m
 
 notifications:
-  on: [failed, missed, precheck_error, invalid, unapproved, no_report, health]
+  on: [failed, missed, precheck_error, invalid, unapproved, no_report, blocked, health]
   channels: [desktop]
 `
 

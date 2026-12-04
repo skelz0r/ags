@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -30,6 +31,7 @@ const (
 	eventUnapproved    = "unapproved"
 	eventNoReport      = problem.NoReport
 	eventHealth        = "health"
+	eventBlocked       = problem.Blocked
 	approvalSuffix     = "@approval"
 	navetteHealthKey   = "ags:machine:@health"
 	timeLayout         = "Mon 02 Jan 15:04"
@@ -259,13 +261,24 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 	full := len(job.Runs()) == navetteLookBack
 	byKind := map[string]problem.Problem{}
 	for _, pb := range job.Series() {
-		byKind[pb.Kind] = pb
+		if !reportKinds[pb.Kind] {
+			byKind[pb.Kind] = pb
+		}
 	}
 	for _, pb := range problem.Of(d.store, d.machine, recent, now).With(j, st.Handoffs[j.Key()]).WithCircuit(st.Circuits[j.Key()]).Health() {
 		byKind[pb.Kind] = pb
 	}
+	for _, pb := range d.reportProblems(st, p, j, recent, now) {
+		byKind[pb.Kind] = pb
+	}
 	for _, kind := range navetteKinds {
-		if kind != problem.CircuitOpen && !on(kind) && !(healthKinds[kind] && on(eventHealth)) {
+		if kind != problem.CircuitOpen && !on(eventOf(kind)) && !(healthKinds[kind] && on(eventHealth)) {
+			continue
+		}
+		if reportKinds[kind] {
+			if pb, found := byKind[kind]; found {
+				return reportCondition(p, item, pb), true
+			}
 			continue
 		}
 		if healthKinds[kind] {
@@ -297,11 +310,60 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 }
 
 var (
-	navetteKinds = []string{problem.CircuitOpen, problem.PrecheckError, problem.Failed, problem.NoReport, problem.Loop, problem.PrecheckFlaky,
+	navetteKinds = []string{problem.CircuitOpen, problem.PrecheckError, problem.Failed, problem.Blocked, problem.AgentFailed, problem.NoReport, problem.Loop, problem.PrecheckFlaky,
 		problem.Missed, problem.SkipWarnings, problem.SilentSkip, problem.SlowPrecheck, problem.Unproductive}
 	healthKinds = map[string]bool{problem.CircuitOpen: true, problem.Loop: true, problem.PrecheckFlaky: true,
 		problem.SkipWarnings: true, problem.SilentSkip: true, problem.SlowPrecheck: true, problem.Unproductive: true}
+	reportKinds = map[string]bool{problem.Blocked: true, problem.AgentFailed: true}
 )
+
+func eventOf(kind string) string {
+	if kind == problem.AgentFailed {
+		return problem.Failed
+	}
+	return kind
+}
+
+func (d *Daemon) reportProblems(st *state.State, p *config.Project, j *config.Job, recent []*state.Run, now time.Time) []problem.Problem {
+	runs := recent
+	if !problem.Of(d.store, d.machine, recent, now).Settled() && len(recent) == healthLookBack {
+		runs = d.store.RecentRuns(p.Name, j.Name, math.MaxInt)
+	}
+	var found []problem.Problem
+	for _, pb := range problem.Of(d.store, d.machine, runs, now).With(j, st.Handoffs[j.Key()]).WithCircuit(st.Circuits[j.Key()]).Listed(j.Key(), st) {
+		if !reportKinds[pb.Kind] {
+			continue
+		}
+		if h, held := st.Held(j.Key(), pb.Kind, now, pb.Last); held && h.Kind == state.HoldSnoozed {
+			continue
+		}
+		found = append(found, pb)
+	}
+	return found
+}
+
+func reportCondition(p *config.Project, item notify.NavetteItem, pb problem.Problem) navetteCondition {
+	r := pb.Latest()
+	key := strings.Replace(strings.TrimPrefix(item.Key, "ags:"), ":", "/", 1)
+	at := pb.Last.In(p.Location).Format(timeLayout)
+	var b strings.Builder
+	if pb.Kind == problem.Blocked {
+		item.Title = key + " : bloqué, l'agent attend ta décision"
+		fmt.Fprintf(&b, "L'agent du run du %s a rapporté `blocked` : il attend quelqu'un pour continuer.", at)
+	} else {
+		item.Title = key + " : l'agent a échoué"
+		fmt.Fprintf(&b, "L'agent du run du %s a rapporté un échec.", at)
+	}
+	if summary := strings.TrimSpace(r.Report.Summary); summary != "" {
+		fmt.Fprintf(&b, "\n\n**Son rapport** : %s", summary)
+	}
+	if r.Report.Ref != "" {
+		fmt.Fprintf(&b, "\n\nLien : %s", r.Report.Ref)
+	}
+	fmt.Fprintf(&b, "\n\nLes prechecks sans rien à faire ne changent rien : cet item reste ouvert tant qu'`ags attention` le liste, jusqu'au prochain run dont l'agent rapporte autre chose, ou 7 jours après ce rapport.\n\nDétails : `ags show %s`.", r.ID)
+	item.Status, item.Description = navetteWaiting, b.String()
+	return navetteCondition{event: pb.Kind, item: item, sig: pb.Kind + ":" + r.ID, since: pb.Since}
+}
 
 const (
 	approveOptionPrefix = "Approuver ce diff"
@@ -626,6 +688,8 @@ func (d *Daemon) resolution(st *state.State, key string, prev state.NavetteItem,
 			return "La demande d'approbation a maintenant son propre item."
 		}
 		return "Approved."
+	case problem.Blocked, problem.AgentFailed:
+		return "Plus rien n'attend sur le rapport de l'agent : un run plus récent a rapporté, ou le rapport date de plus de 7 jours."
 	case eventNoReport:
 		return "No longer awaiting a report."
 	case state.StatusPrecheckError:

@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +9,59 @@ import (
 	. "github.com/skelz0r/ags/internal/agstest"
 	"github.com/skelz0r/ags/internal/state"
 )
+
+func enableBlocked(w *World) {
+	w.T.Helper()
+	machine, _ := os.ReadFile(w.Paths.MachineConfig())
+	w.Write(w.Paths.MachineConfig(), strings.Replace(string(machine), "no_report", "no_report, blocked", 1))
+}
+
+func assertInboxFollowsAttention(t *testing.T, w *World, kind, key string, open bool) {
+	t.Helper()
+	listed := len(itemsOf(readAttention(t, w), kind)) == 1
+	posts := w.NavettePostsFor(key)
+	waiting := len(posts) > 0 && posts[len(posts)-1].Flags["--status"] == "waiting"
+	if listed != open || waiting != open {
+		t.Fatalf("expected ags attention to list %s (%v) and its inbox item to wait (%v) alike, got listed %v, posts %+v", kind, open, open, listed, posts)
+	}
+}
+
+func TestABlockedReportWaitsInTheInboxAsLongAsAgsAttentionListsIt(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	enableBlocked(w)
+	w.SharedFile(healthJob("0 9 * * *", "agent", `case "$AGS_SCHEDULED_FOR" in *-19T*) echo mitigation-1;; *) echo "no mitigation removable yet"; exit 1;; esac`))
+	w.Register()
+	d := w.Daemon()
+	w.Tick(d, At(19, 8, 59, 0))
+	w.TickEvery(d, At(19, 9, 0, 0), At(19, 9, 1, 0), 30*time.Second)
+	run := w.Runs("--status", "succeeded")[0]
+	w.Now = At(19, 9, 10, 0)
+	w.MustCLI("report", run.ID, "--status", "blocked", "--summary", "Waiting for the go to remove the nginx mitigation.", "--ref", "https://example.com/pr/7")
+	w.TickEvery(d, At(19, 9, 10, 30), At(19, 9, 12, 0), 30*time.Second)
+
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
+	for _, want := range []string{"Waiting for the go to remove the nginx mitigation.", "https://example.com/pr/7", "ags show " + run.ID} {
+		if !strings.Contains(post.Flags["--description"], want) {
+			t.Fatalf("the item says what the agent waits for, expected %q in %q", want, post.Flags["--description"])
+		}
+	}
+	assertInboxFollowsAttention(t, w, "blocked", "ags:proj:watch", true)
+
+	for day := 20; day <= 25; day++ {
+		w.TickEvery(d, At(day, 8, 59, 30), At(day, 9, 1, 0), 30*time.Second)
+	}
+	if skips := w.Runs("--status", "skipped"); len(skips) == 0 {
+		t.Fatalf("expected the next days to skip on their precheck, got %v", Statuses(w.Runs()))
+	}
+	if posts := w.NavettePostsFor("ags:proj:watch"); len(posts) != 1 {
+		t.Fatalf("a precheck with nothing to do neither closes nor reposts the blocked item, got %+v", posts)
+	}
+	assertInboxFollowsAttention(t, w, "blocked", "ags:proj:watch", true)
+
+	w.TickEvery(d, At(26, 9, 10, 30), At(26, 9, 12, 0), 30*time.Second)
+	assertInboxFollowsAttention(t, w, "blocked", "ags:proj:watch", false)
+}
 
 func TestAJobThatNeedsApprovalAgainGetsANewItemBesideItsOpenHealthItem(t *testing.T) {
 	w := New(t)

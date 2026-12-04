@@ -82,7 +82,7 @@ func (m *Machine) ReportWithin(command string) time.Duration {
 }
 
 var defaultNotifications = Notifications{
-	On:       []string{"failed", "missed", "precheck_error", "invalid", "unapproved", "no_report", "health"},
+	On:       []string{"failed", "missed", "precheck_error", "invalid", "unapproved", "no_report", "blocked", "health"},
 	Channels: []string{ChannelDesktop},
 }
 

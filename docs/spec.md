@@ -112,7 +112,7 @@ commands:
     stdin: prompt
 
 notifications:
-  on: [failed, missed, precheck_error, invalid, unapproved, no_report, health]
+  on: [failed, missed, precheck_error, invalid, unapproved, no_report, blocked, health]
   channels: [desktop, navette]
 
 precheck_timeout: 60s
@@ -120,10 +120,12 @@ precheck_timeout: 60s
 
 `notifications.on` takes `failed`, `missed`, `precheck_error`,
 `invalid` (a config error), `unapproved`, `no_report` (a hand-off
-with no `ags report` past the command's `report_within`) and `health`
+with no `ags report` past the command's `report_within`), `blocked`
+(the last report of a job is `blocked`, navette only) and `health`
 (the health signals of a job or of the daemon, see `ags attention`,
 navette only); all of them by default. A config that lists its events
-gets no `health` item until it adds it. `channels` takes any of:
+gets no `blocked` nor `health` item until it adds them. An agent's
+`failed` report goes with `failed`. `channels` takes any of:
 
 - `desktop`: a macOS notification through `osascript`, on Linux
   `notify-send`, silently nothing when it is not installed; `macos` is
@@ -931,15 +933,29 @@ last 24 h:
     that applies: an open circuit (`circuit_open`); then, read as
     `ags attention` reads a job's entries
     (same series, same order, same counts), its `precheck_error`
-    series, its `failed` series, a succeeded hand-off without report
-    past `report_within`, `loop`, `precheck_flaky`, its
+    series, its `failed` series, the last report of its agent when it
+    is `blocked` or `failed` (`agent_failed`), a succeeded hand-off
+    without report past `report_within`, `loop`, `precheck_flaky`, its
     `missed` series, then the advisory signals (`skip_warnings`,
     `silent_skip`, `slow_precheck`, `unproductive`). An unapproved job
-    keeps its item for the problem it had. Unlike `ags attention`,
-    any hand-off in the window counts, even before a later settled
-    run, so the next occurrence does not hide it. A problem older than
-    7 days opens no item; an item already open stays open until
-    resolved.
+    keeps its item for the problem it had. A report item follows
+    `ags attention` exactly, through the same rule (`problem.Listed`)
+    on all the job's entries when the last 100 hold no settled run: it
+    opens and stays open as long as `ags attention` lists the report,
+    whatever skips follow it, and closes once a later run reports
+    something else or the report is 7 days old. Unlike `ags
+    attention`, any hand-off in the window counts, even before a later
+    settled run, so the next occurrence does not hide it. A series
+    problem older than 7 days opens no item; an item already open
+    stays open until resolved. The other known departures from `ags
+    attention`: one item per job, so a job with two problems shows the
+    first one only; a snoozed signal closes its item while `ags
+    attention` still lists it.
+  - A `blocked` or `agent_failed` item, `waiting` and in French, gives
+    the date of the report, the agent's summary and `ref`, says that
+    prechecks with nothing to do change nothing and when it closes, and
+    points to `ags show`. Its signature is the run's, so a new report
+    posts at once.
   - `waiting` when you have to act, `unread` (« À lire ») for
     `missed`, the advisory signals and the daemon's health: a notice
     the user reads and archives, never `info`, which navette shows as
