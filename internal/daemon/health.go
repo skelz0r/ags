@@ -285,7 +285,11 @@ func (d *Daemon) healthResolution(j *config.Job, signal string, now time.Time) s
 		}
 		return fmt.Sprintf("Signal coupé pour ce job (%s). `ags unmute %s %s` le rétablit.", reason, j.Key(), signal)
 	case state.HoldSnoozed:
-		return fmt.Sprintf("Rappel le %s, si le signal est toujours là.", h.Until.Local().Format(evidenceDate))
+		loc := time.Local
+		if lp, ok := d.projects[j.Project]; ok && lp.project != nil {
+			loc = lp.project.Location
+		}
+		return fmt.Sprintf("Rappel le %s, si le signal est toujours là.", h.Until.In(loc).Format(evidenceDate))
 	}
 	return "Correctif appliqué au precheck : l'item revient si le prochain skip est encore muet."
 }

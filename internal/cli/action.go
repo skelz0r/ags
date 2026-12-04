@@ -97,7 +97,7 @@ func (a *App) action(args []string) (result, error) {
 		hold := state.SignalHold{Kind: state.HoldMuted, At: a.Now(), Reason: strings.TrimSpace(*reason)}
 		text := fmt.Sprintf("muted %s on %s: the daemon closes the item, ags unmute %s %s brings the signal back", act.Signal, act.Job, act.Job, act.Signal)
 		if act.Kind == state.ActionSnooze {
-			hold = state.SignalHold{Kind: state.HoldSnoozed, At: a.Now(), Until: a.Now().AddDate(0, 0, SignalSnoozeDays)}
+			hold = state.SignalHold{Kind: state.HoldSnoozed, At: a.Now(), Until: a.Now().In(t.project.Location).AddDate(0, 0, SignalSnoozeDays)}
 			text = fmt.Sprintf("snoozed %s on %s until %s: the daemon closes the item and posts it again then if the signal is still there", act.Signal, act.Job, hold.Until.Local().Format(time.RFC3339))
 		}
 		if err := store.Update(func(st *state.State) error {
