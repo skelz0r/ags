@@ -922,16 +922,20 @@ last 24 h:
   derives, from the state and the last 30 entries of each job (100 for
   the health signals), what is wrong now, and posts only what changed since its last post.
   - One item per job, key `ags:<project>:<job>`, type `ags`; one per
-    config error, key `ags:<project>:@config` (`ags:machine:@config`,
-    `ags:registry:@config`); one for the daemon's health,
-    `ags:machine:@health`. A job's problem is, first that applies:
-    `unapproved`; then an open circuit (`circuit_open`); then, read as
+    job waiting for its approval, key `ags:<project>:<job>@approval`,
+    apart from the job's item so that a request for approval is always
+    a new item, never one the user already answered about another
+    problem; one per config error, key `ags:<project>:@config`
+    (`ags:machine:@config`, `ags:registry:@config`); one for the
+    daemon's health, `ags:machine:@health`. A job's problem is, first
+    that applies: an open circuit (`circuit_open`); then, read as
     `ags attention` reads a job's entries
     (same series, same order, same counts), its `precheck_error`
     series, its `failed` series, a succeeded hand-off without report
     past `report_within`, `loop`, `precheck_flaky`, its
     `missed` series, then the advisory signals (`skip_warnings`,
-    `silent_skip`, `slow_precheck`, `unproductive`). Unlike `ags attention`,
+    `silent_skip`, `slow_precheck`, `unproductive`). An unapproved job
+    keeps its item for the problem it had. Unlike `ags attention`,
     any hand-off in the window counts, even before a later settled
     run, so the next occurrence does not hide it. A problem older than
     7 days opens no item; an item already open stays open until
@@ -1076,7 +1080,8 @@ last 24 h:
     posted before the table existed).
   - Once the problem is gone (precheck passes, run succeeds, approved,
     reported, config fixed, job paused or removed) the item is posted
-    `done`. A `failed` item closes as soon as a run succeeds or a
+    `done`. An approval an older ags posted under the job's key closes
+    there, saying it now has its own item, while its own key opens. A `failed` item closes as soon as a run succeeds or a
     precheck passes with nothing to do, and says which and when; one
     opened under an older rule for a single failure closes saying ags
     now waits for several failures in a row.

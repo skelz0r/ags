@@ -91,7 +91,7 @@ func TestAJobWaitingForApprovalIsAnInboxItemClosedByTheApproval(t *testing.T) {
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 2, 0), 30*time.Second)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")
 	if !strings.Contains(post.Flags["--description"], "`ags approve proj/check`") {
 		t.Fatalf("expected the item to say how to approve, got %q", post.Flags["--description"])
 	}
@@ -101,14 +101,14 @@ func TestAJobWaitingForApprovalIsAnInboxItemClosedByTheApproval(t *testing.T) {
 
 	w.MustCLI("approve", "proj/check", "--yes")
 	w.TickEvery(d, At(19, 10, 2, 30), At(19, 10, 3, 0), 30*time.Second)
-	posts := w.NavettePostsFor("ags:proj:check")
+	posts := w.NavettePostsFor("ags:proj:check@approval")
 	if len(posts) != 2 || posts[1].Flags["--status"] != "done" || posts[1].Flags["--description"] != "Approved." {
 		t.Fatalf("expected the approval to close the item, got %+v", posts)
 	}
 
 	w.SharedFile(checkJob("* * * * *", "Check twice.", "true"))
 	w.TickEvery(d, At(19, 10, 3, 30), At(19, 10, 4, 0), 30*time.Second)
-	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check")[2:], "waiting")
+	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval")[2:], "waiting")
 	desc := changed.Flags["--description"]
 	if !strings.Contains(desc, "\n-   Check.\n+   Check twice.\n") || strings.Contains(desc, "Never approved") {
 		t.Fatalf("a changed job shows what changed since the approval, got %q", desc)
@@ -530,7 +530,7 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")
 	resolved, _ := filepath.EvalSymlinks(w.ProjectDir)
 	if target := post.Flags["--target"]; target != "dispatch:"+w.ProjectDir && target != "dispatch:"+resolved {
 		t.Fatalf("a click must start a session in the project of the job, got target %q", target)
@@ -546,43 +546,43 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 
 	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
 	for _, args := range [][]string{{"--label", options[1]}, {"--free-text"}} {
-		res := w.MustCLI(append([]string{"action", "ags:proj:check"}, args...)...)
+		res := w.MustCLI(append([]string{"action", "ags:proj:check@approval"}, args...)...)
 		if !strings.Contains(res.Stdout, "Iterate on proj/check") || !strings.Contains(w.CLI("approve", "proj", "--json").Stdout, `"proj/check"`) {
 			t.Fatalf("iterating hands the session a brief and approves nothing, got %s", res.Stdout)
 		}
 	}
 
 	for _, label := range []string{"--json", "--", "", "--free-text", "-free-text", "--free-text=true"} {
-		if res := w.CLI("action", "ags:proj:check", "--label", label); res.Exit == 0 {
+		if res := w.CLI("action", "ags:proj:check@approval", "--label", label); res.Exit == 0 {
 			t.Fatalf("a label the command line would swallow is none ags offered and must run nothing, %q got %s", label, res.Stdout)
 		}
 	}
 
 	w.SharedFile(checkJob("* * * * *", "Check twice.", "true"))
 	for _, label := range options {
-		if res := w.CLI("action", "ags:proj:check", "--label", label); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
+		if res := w.CLI("action", "ags:proj:check@approval", "--label", label); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
 			t.Fatalf("a click on an item whose job changed since must run nothing and say so, %q got %s", label, res.Stdout)
 		}
 	}
 	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
-	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
+	changed := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval")[1:], "waiting")
 	newer := pinnedFingerprint(t, changed)
 	if newer == fingerprint {
 		t.Fatalf("the newer version asks again for its own approval, got %v", optionsOf(changed))
 	}
-	if res := w.CLI("action", "ags:proj:check", "--label", options[0]); res.Exit == 0 {
+	if res := w.CLI("action", "ags:proj:check@approval", "--label", options[0]); res.Exit == 0 {
 		t.Fatalf("a stale approval label must approve nothing, got %s", res.Stdout)
 	}
-	if res := w.CLI("action", "ags:proj:check", "--label", "Approuver ce diff ("+newer[:6]+")"); res.Exit == 0 {
+	if res := w.CLI("action", "ags:proj:check@approval", "--label", "Approuver ce diff ("+newer[:6]+")"); res.Exit == 0 {
 		t.Fatalf("a label ags did not post must run nothing, got %s", res.Stdout)
 	}
 
-	w.MustCLI("action", "ags:proj:check", "--label", optionsOf(changed)[0])
+	w.MustCLI("action", "ags:proj:check@approval", "--label", optionsOf(changed)[0])
 	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
-	if posts := w.NavettePostsFor("ags:proj:check"); posts[len(posts)-1].Flags["--status"] != "done" {
+	if posts := w.NavettePostsFor("ags:proj:check@approval"); posts[len(posts)-1].Flags["--status"] != "done" {
 		t.Fatalf("the approval of the version shown closes the item, got %+v", posts[len(posts)-1].Flags)
 	}
-	if res := w.CLI("action", "ags:proj:check", "--label", optionsOf(changed)[0]); res.Exit == 0 {
+	if res := w.CLI("action", "ags:proj:check@approval", "--label", optionsOf(changed)[0]); res.Exit == 0 {
 		t.Fatalf("a resolved item offers nothing any more, got %s", res.Stdout)
 	}
 }
@@ -617,7 +617,7 @@ func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")
 	if options := optionsOf(post); len(options) != 1 || options[0] != "Itérer" {
 		t.Fatalf("a diff cut short cannot be approved from the inbox, got %v", options)
 	}
@@ -628,7 +628,7 @@ func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
 	}
 	w.CLI("approve", "proj", "--json").Decode(t, &pending)
 	forged := "Approuver ce diff (" + pending.Pending[0].Fingerprint[:12] + ")"
-	if res := w.CLI("action", "ags:proj:check", "--label", forged); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
+	if res := w.CLI("action", "ags:proj:check@approval", "--label", forged); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
 		t.Fatalf("a well-formed approval label ags never offered must approve nothing, got %s", res.Stdout)
 	}
 }
@@ -646,18 +646,18 @@ func TestAnApprovalItemStillReachesANavetteClientWithoutTargets(t *testing.T) {
 	if !refused.Failed || refused.Flags["--target"] == "" {
 		t.Fatalf("expected a first post with its actions, refused by the older navette, got %+v", refused)
 	}
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")
 	if post.Flags["--target"] != "" || len(optionsOf(post)) != 0 {
 		t.Fatalf("an older navette refusing --target still gets the item, without actions, got %v", post.Args)
 	}
 
 	w.NavetteWithoutTargets(false)
 	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 30, 0), 30*time.Second)
-	if posts := w.NavettePostsFor("ags:proj:check"); len(posts) != 1 {
+	if posts := w.NavettePostsFor("ags:proj:check@approval"); len(posts) != 1 {
 		t.Fatalf("the item is not reposted at every tick meanwhile, got %d posts", len(posts))
 	}
 	w.TickEvery(d, At(19, 10, 30, 30), At(19, 11, 1, 0), 30*time.Second)
-	upgraded := onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")
+	upgraded := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval")[1:], "waiting")
 	if len(optionsOf(upgraded)) != 2 {
 		t.Fatalf("once navette takes --target, the item gets its actions within the hour, got %v", upgraded.Args)
 	}
@@ -672,35 +672,41 @@ func TestAProjectTooDeepForADispatchedSessionStillGetsItsApprovalItem(t *testing
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")
 	if post.Flags["--target"] != "" || len(optionsOf(post)) != 0 {
 		t.Fatalf("navette refuses a dispatch directory past 180 characters, the item must go without actions, got %v", post.Args)
 	}
 }
 
-func TestTheApprovalButtonsLeaveTheItemOnceItTurnsIntoAnotherProblem(t *testing.T) {
+func TestAnApprovalIsAnItemOfItsOwnBesideTheProblemOfTheJob(t *testing.T) {
 	w := New(t)
 	w.EnableNavette()
 	w.SharedFile(brokenPrecheck)
 	w.Register()
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 2, 0), 30*time.Second)
-	onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	failing := onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
 
 	w.SharedFile(strings.Replace(brokenPrecheck, "prompt: Check.", "prompt: Check twice.", 1))
 	w.TickEvery(d, At(19, 10, 2, 30), At(19, 10, 3, 0), 30*time.Second)
-	if options := optionsOf(onlyPost(t, w.NavettePostsFor("ags:proj:check")[1:], "waiting")); len(options) != 2 {
-		t.Fatalf("expected the changed job to offer its approval actions, got %v", options)
+	if options := optionsOf(onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")); len(options) != 2 {
+		t.Fatalf("expected the changed job to get an approval item of its own, with its actions, got %v", options)
+	}
+	if posts := w.NavettePostsFor("ags:proj:check"); len(posts) != 1 {
+		t.Fatalf("the precheck item of the job stays as it was while the approval waits, got %+v", posts[1:])
 	}
 
 	w.MustCLI("approve", "proj/check", "--yes")
 	w.TickEvery(d, At(19, 10, 3, 30), At(19, 10, 4, 30), 30*time.Second)
-	failing := onlyPost(t, w.NavettePostsFor("ags:proj:check")[2:], "waiting")
-	if failing.Flags["--title"] != "proj/check: precheck fails" || !slices.Equal(optionsOf(failing), []string{"Relancer", "Diagnostiquer"}) {
-		t.Fatalf("the precheck item that follows the approval must replace its buttons, got %v", failing.Args)
+	approval := w.NavettePostsFor("ags:proj:check@approval")
+	if len(approval) != 2 || approval[1].Flags["--status"] != "done" || approval[1].Flags["--description"] != "Approved." {
+		t.Fatalf("expected the approval to close its own item, got %+v", approval)
+	}
+	if posts := w.NavettePostsFor("ags:proj:check"); len(posts) != 1 || !slices.Equal(optionsOf(failing), []string{"Relancer", "Diagnostiquer"}) {
+		t.Fatalf("the precheck item keeps its own buttons through the approval, got %+v", posts)
 	}
 	if res := w.CLI("action", "ags:proj:check", "--label", "Itérer"); res.Exit == 0 {
-		t.Fatalf("the approval actions leave the table with their buttons, got %s", res.Stdout)
+		t.Fatalf("the approval actions never reach the table of the job's item, got %s", res.Stdout)
 	}
 }
 

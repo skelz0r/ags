@@ -167,7 +167,8 @@ commands: do not try to work around it.
 ## Acting on an inbox item of ags
 
 The daemon posts its items under the navette key
-`ags:<project>:<job>` and records, on this Mac, what each option it
+`ags:<project>:<job>` (`ags:<project>:<job>@approval` for an
+approval) and records, on this Mac, what each option it
 offers does. A click or a free text starts a fresh session in the
 project with the framed action: read the item with `navette show
 <identifier>` first for its key and context, then hand the action to

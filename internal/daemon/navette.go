@@ -30,6 +30,7 @@ const (
 	eventUnapproved    = "unapproved"
 	eventNoReport      = problem.NoReport
 	eventHealth        = "health"
+	approvalSuffix     = "@approval"
 	navetteHealthKey   = "ags:machine:@health"
 	timeLayout         = "Mon 02 Jan 15:04"
 	approvalContext    = 3
@@ -145,7 +146,7 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 			continue
 		}
 		posts = append(posts, navettePost{item: notify.NavetteItem{
-			Key: key, Dir: prev.Dir, Title: prev.Title, Status: navetteDone, Description: d.resolution(key, prev, now),
+			Key: key, Dir: prev.Dir, Title: prev.Title, Status: navetteDone, Description: d.resolution(st, key, prev, now),
 		}})
 	}
 	sort.Slice(posts, func(i, j int) bool { return posts[i].item.Key < posts[j].item.Key })
@@ -182,6 +183,9 @@ func (d *Daemon) navetteConditions(st *state.State, now time.Time) (open map[str
 			continue
 		}
 		for _, j := range lp.project.Jobs {
+			if c, ok := approvalCondition(st, lp.project, j, on); ok {
+				open[c.item.Key] = c
+			}
 			if c, ok := d.jobCondition(st, lp.project, j, now, on); ok {
 				open[c.item.Key] = c
 			}
@@ -227,23 +231,27 @@ func (d *Daemon) configCondition(source string, e state.ConfigError) navetteCond
 	}
 }
 
+func navetteApprovalKey(p *config.Project, j *config.Job) string {
+	return navettePrefix(p.Name) + j.Name + approvalSuffix
+}
+
+func approvalCondition(st *state.State, p *config.Project, j *config.Job, on func(string) bool) (navetteCondition, bool) {
+	if !j.Enabled || st.Approved(j) || !on(eventUnapproved) {
+		return navetteCondition{}, false
+	}
+	item := notify.NavetteItem{Key: navetteApprovalKey(p, j), Dir: p.Dir, Title: j.Key() + " needs approval", Status: navetteWaiting}
+	var complete bool
+	item.Description, complete = approvalDescription(st, j)
+	var actions []state.NavetteAction
+	item.Target, item.Options, actions = approvalActions(p, j, complete)
+	return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint, actions: actions}, true
+}
+
 func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job, now time.Time, on func(string) bool) (navetteCondition, bool) {
 	if !j.Enabled {
 		return navetteCondition{}, false
 	}
-	key := j.Key()
 	item := notify.NavetteItem{Key: navettePrefix(p.Name) + j.Name, Dir: p.Dir}
-	if !st.Approved(j) {
-		if !on(eventUnapproved) {
-			return navetteCondition{}, false
-		}
-		item.Title, item.Status = key+" needs approval", navetteWaiting
-		var complete bool
-		item.Description, complete = approvalDescription(st, j)
-		var actions []state.NavetteAction
-		item.Target, item.Options, actions = approvalActions(p, j, complete)
-		return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint, actions: actions}, true
-	}
 	prev, posted := st.Navette[item.Key]
 	recent := d.store.RecentRuns(p.Name, j.Name, healthLookBack)
 	ordered := problem.Of(d.store, d.machine, recent, now).Runs()
@@ -597,7 +605,7 @@ func (d *Daemon) noReportCondition(p *config.Project, item notify.NavetteItem, j
 	return navetteCondition{event: eventNoReport, item: item, sig: eventNoReport + ":" + r.ID}, true
 }
 
-func (d *Daemon) resolution(key string, prev state.NavetteItem, now time.Time) string {
+func (d *Daemon) resolution(st *state.State, key string, prev state.NavetteItem, now time.Time) string {
 	event, _, _ := strings.Cut(prev.Signature, ":")
 	switch {
 	case event == eventInvalid:
@@ -605,7 +613,7 @@ func (d *Daemon) resolution(key string, prev state.NavetteItem, now time.Time) s
 	case key == navetteHealthKey:
 		return "Plus rien à signaler sur le daemon."
 	}
-	j := d.configuredJob(key)
+	j := d.configuredJob(strings.TrimSuffix(key, approvalSuffix))
 	switch {
 	case j == nil:
 		return "No longer configured in ags."
@@ -614,6 +622,9 @@ func (d *Daemon) resolution(key string, prev state.NavetteItem, now time.Time) s
 	}
 	switch event {
 	case eventUnapproved:
+		if !strings.HasSuffix(key, approvalSuffix) && !st.Approved(j) {
+			return "La demande d'approbation a maintenant son propre item."
+		}
 		return "Approved."
 	case eventNoReport:
 		return "No longer awaiting a report."
