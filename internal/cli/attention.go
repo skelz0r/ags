@@ -173,13 +173,8 @@ func runItems(store *state.Store, m *config.Machine, runs []*state.Run, now time
 	}
 	var items []AttentionItem
 	for _, key := range keys {
-		for _, p := range problem.Of(store, m, byJob[key], now).With(jobs[key], st.Handoffs[key]).WithCircuit(st.Circuits[key]).Problems() {
-			if h, held := st.Held(key, p.Kind, now, p.Last); held && h.Kind != state.HoldSnoozed {
-				continue
-			}
-			if p.Recent(now) {
-				items = append(items, problemItem(p, m))
-			}
+		for _, p := range problem.Of(store, m, byJob[key], now).With(jobs[key], st.Handoffs[key]).WithCircuit(st.Circuits[key]).Listed(key, st) {
+			items = append(items, problemItem(p, m))
 		}
 	}
 	return items

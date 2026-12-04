@@ -63,6 +63,21 @@ func (j Job) Runs() []*state.Run { return j.history }
 
 func (j Job) Problems() []Problem { return append(j.Series(), j.Health()...) }
 
+func (j Job) Listed(key string, st *state.State) []Problem {
+	var listed []Problem
+	for _, p := range j.Problems() {
+		if h, held := st.Held(key, p.Kind, j.now, p.Last); held && h.Kind != state.HoldSnoozed {
+			continue
+		}
+		if p.Recent(j.now) {
+			listed = append(listed, p)
+		}
+	}
+	return listed
+}
+
+func (j Job) Settled() bool { return j.settled() != nil }
+
 func (j Job) Series() []Problem {
 	var found []Problem
 	for _, derive := range []func() (Problem, bool){j.precheck, j.failed, j.report, j.noReport, j.missed} {
