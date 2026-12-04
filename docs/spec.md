@@ -956,10 +956,15 @@ last 24 h:
     prechecks with nothing to do change nothing and when it closes, and
     points to `ags show`. Its signature is the run's, so a new report
     posts at once.
-  - `waiting` when you have to act, `unread` (« À lire ») for
-    `missed`, the advisory signals and the daemon's health: a notice
-    the user reads and archives, never `info`, which navette shows as
-    work in progress (« En cours ») and would leave there for days. A
+  - `waiting` when you have to act, and for any item that offers
+    options: navette takes a click only on a `waiting` item and
+    refuses options on any other status. `unread` (« À lire ») for
+    the notices without options, `missed`, the daemon's health and an
+    advisory signal of a project that cannot be dispatched to: a
+    notice the user reads and archives, never `info`, which navette
+    shows as work in progress (« En cours ») and would leave there for
+    days. An advisory signal of a project that can be dispatched to
+    offers its options below, so it is `waiting`. A
     health item, in French and without jargon left unexplained, opens
     by saying it is about the health of an automation, not work to
     do; its title states the consequence and asks a question
@@ -995,16 +1000,17 @@ last 24 h:
     `|| { echo 'rien à faire : <the test> est faux'; exit 1; }`.
     Its signature is its kind (and the `ref` for
     `loop`), so a chronic signal is not posted again when its numbers
-    move. An `unread` item is posted again only when its signature,
-    status or actions change (the run an action points at aside), or
-    after a click on one of its options, never for a changed
-    description alone: an item the user archived stays archived until
-    the signal or the job changes. The daemon records the status
-    it posted, so an item posted with another status is posted again
-    once with the right one. The
+    move. A notice (`missed`, the daemon's health, an advisory
+    signal, whatever its status) is posted again only when its
+    signature, status or actions change (the run an action points at
+    aside), or after a click on one of its options, never for a
+    changed description alone: an item the user archived stays
+    archived until the signal or the job changes. The daemon records
+    the status it posted, so an item posted with another status is
+    posted again once with the right one. The
     description says since when, how many runs and the run id for
     `ags show`; a new streak posts at once, the growing count of a
-    `waiting` item at most once an hour. A streak longer than the 30 entries keeps the
+    `waiting` item that is not a notice at most once an hour. A streak longer than the 30 entries keeps the
     start recorded when its item opened.
   - A `precheck_error` item, in French, says how many prechecks failed
     in a row and since when, so the job does not run; the precheck's

@@ -49,6 +49,7 @@ type navetteCondition struct {
 	sig     string
 	since   time.Time
 	actions []state.NavetteAction
+	notice  bool
 }
 
 type navettePost struct {
@@ -135,7 +136,7 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 	for key, c := range open {
 		prev, posted := st.Navette[key]
 		same := prev.Description == c.item.Description && slices.Equal(prev.Actions, c.actions)
-		archivable := c.item.Status == navetteUnread && prev.Description != "" && slices.EqualFunc(prev.Actions, c.actions, sameButRun)
+		archivable := c.notice && prev.Description != "" && slices.EqualFunc(prev.Actions, c.actions, sameButRun)
 		if posted && prev.Signature == c.sig && prev.Status == c.item.Status && (same || archivable || now.Sub(prev.PostedAt) < NavetteRepostEvery) {
 			continue
 		}
@@ -470,7 +471,7 @@ func seriesCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 		item.Target, item.Options, actions = repairActions(p, j, last)
 		item.Description = precheckDescription(key, j, last, at(since), pb.Count, truncated, repairHelp(item.Target, "le precheck"))
 	}
-	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: since, actions: actions}
+	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: since, actions: actions, notice: pb.Kind == problem.Missed}
 }
 
 const (

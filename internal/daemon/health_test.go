@@ -156,8 +156,8 @@ func TestAPrecheckThatSkipsWithoutAReasonIsAWarningNotAFailure(t *testing.T) {
 		t.Fatalf("expected ags doctor to warn about a skip without reason, got %+v", c)
 	}
 	post := lastPost(t, w.NavettePostsFor("ags:proj:watch"))
-	if post.Flags["--status"] != "unread" || post.Flags["--title"] != "proj/watch : saute sans dire pourquoi, rien à faire ou plantage ?" {
-		t.Fatalf("expected an item to read, not one shown as work in progress, got %+v", post)
+	if post.Flags["--status"] != "waiting" || post.Flags["--title"] != "proj/watch : saute sans dire pourquoi, rien à faire ou plantage ?" {
+		t.Fatalf("expected an item waiting for one of its options, not one shown as work in progress, got %+v", post)
 	}
 }
 
@@ -208,26 +208,26 @@ func TestAnAdvisoryItemArchivedByTheUserDoesNotComeBackEveryHour(t *testing.T) {
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 8, 59, 30), At(19, 12, 1, 0), 30*time.Second)
 
-	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
 }
 
-func TestAnAdvisoryItemPostedAsWorkInProgressIsPostedAgainAsAnItemToRead(t *testing.T) {
+func TestAnAdvisoryItemPostedAsAnItemToReadIsPostedAgainOnceAsWaitingForItsOptions(t *testing.T) {
 	w := New(t)
 	enableHealth(w)
 	w.SharedFile(healthJob("0 * * * *", "record", `echo "warning: time budget spent, 2 advisories left"; exit 1`))
 	w.Register()
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 8, 59, 30), At(19, 9, 1, 0), 30*time.Second)
-	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
 
 	raw, err := os.ReadFile(w.Paths.StateFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Write(w.Paths.StateFile(), strings.Replace(string(raw), `"status": "unread",`, "", 1))
-	w.TickEvery(d, At(19, 9, 1, 30), At(19, 9, 2, 0), 30*time.Second)
+	w.Write(w.Paths.StateFile(), strings.Replace(string(raw), `"status": "waiting",`, `"status": "unread",`, 1))
+	w.TickEvery(d, At(19, 9, 1, 30), At(19, 11, 2, 0), 30*time.Second)
 
-	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[1:], "unread")
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[1:], "waiting")
 }
 
 func TestAnAdvisoryItemOffersTheDiagnosisOfTheJobAsItIsNowAfterAnEdit(t *testing.T) {
@@ -238,7 +238,7 @@ func TestAnAdvisoryItemOffersTheDiagnosisOfTheJobAsItIsNowAfterAnEdit(t *testing
 	w.Register()
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 8, 59, 30), At(19, 9, 1, 0), 30*time.Second)
-	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
 
 	w.SharedFile(strings.Replace(job, "Handle {precheck.output}.", "Handle {precheck.output} carefully.", 1))
 	w.MustCLI("approve", "proj/watch", "--yes")

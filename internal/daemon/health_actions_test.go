@@ -65,7 +65,7 @@ func TestNothingReportsThatExplainTheirConclusionAreNotUnproductive(t *testing.T
 func TestBlockedOrEmptyReportsRaiseAnItemListingTheRunsBehindIt(t *testing.T) {
 	w, _, ids := unproductiveWatcher(t)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "unread")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
 	if post.Flags["--title"] != "proj/watch : 3 transmissions sur 4 sans suite, normal ou filtre trop large ?" {
 		t.Fatalf("expected the title to say the consequence and ask the question, got %q", post.Flags["--title"])
 	}
@@ -106,7 +106,7 @@ func TestMutingASignalClosesTheItemForGood(t *testing.T) {
 	}
 	w.MustCLI("unmute", "proj/watch")
 	w.TickEvery(d, At(25, 12, 2, 30), At(25, 12, 3, 30), 30*time.Second)
-	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[2:], "unread")
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[2:], "waiting")
 }
 
 func TestASnoozedSignalComesBackAfterSevenDaysIfItIsStillThere(t *testing.T) {
@@ -122,7 +122,7 @@ func TestASnoozedSignalComesBackAfterSevenDaysIfItIsStillThere(t *testing.T) {
 	}
 
 	w.TickEvery(d, At(29, 11, 0, 0), At(29, 11, 1, 30), 30*time.Second)
-	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[2:], "unread")
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[2:], "waiting")
 }
 
 const quietPrecheck = `version: 1
@@ -147,7 +147,7 @@ func TestASilentSkipIsFixedFromTheInboxWithTheDiffItShows(t *testing.T) {
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 3, 59, 30), At(19, 4, 1, 0), 30*time.Second)
 
-	post := onlyPost(t, w.NavettePostsFor("ags:proj:collect"), "unread")
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:collect"), "waiting")
 	if !strings.Contains(post.Flags["--description"], "```diff\n") ||
 		!strings.Contains(post.Flags["--description"], `+ test -n "$files" || { echo 'rien à faire : test -n "$files" est faux'; exit 1; }`) {
 		t.Fatalf("expected the fix shown as a diff, got %q", post.Flags["--description"])

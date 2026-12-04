@@ -32,10 +32,6 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 		return circuitCondition(p, j, item, pb)
 	}
 	sig := pb.Kind + ":"
-	item.Status = navetteUnread
-	if pb.Kind == problem.Loop || pb.Kind == problem.PrecheckFlaky {
-		item.Status = navetteWaiting
-	}
 	if pb.Kind == problem.Loop {
 		sig += pb.Ref
 	}
@@ -45,6 +41,11 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	}
 	var actions []state.NavetteAction
 	item.Target, item.Options, actions = healthActions(p, j, pb, fixed)
+	item.Status = navetteUnread
+	if len(item.Options) > 0 || pb.Kind == problem.Loop || pb.Kind == problem.PrecheckFlaky {
+		item.Status = navetteWaiting
+	}
+	notice := pb.Kind != problem.Loop && pb.Kind != problem.PrecheckFlaky
 	if item.Target == "" {
 		fixable = false
 	}
@@ -66,7 +67,7 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	}
 	fmt.Fprintf(&b, "\n\nDétails : `ags runs --job %s`. Cet item se ferme tout seul quand le signal disparaît.", j.Name)
 	item.Description = b.String()
-	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: pb.Since, actions: actions}
+	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: pb.Since, actions: actions, notice: notice}
 }
 
 func editableFromInbox(j *config.Job) bool {
@@ -221,8 +222,9 @@ func machineHealthCondition(st *state.State) (navetteCondition, bool) {
 		lines = append(lines, "- "+f.Detail)
 	}
 	return navetteCondition{
-		event: eventHealth,
-		sig:   eventHealth + ":" + strings.Join(kinds, ","),
+		event:  eventHealth,
+		sig:    eventHealth + ":" + strings.Join(kinds, ","),
+		notice: true,
 		item: notify.NavetteItem{
 			Key:         navetteHealthKey,
 			Title:       "ags : santé du daemon",
