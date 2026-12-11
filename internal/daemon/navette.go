@@ -134,6 +134,9 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 	open, kept := d.navetteConditions(st, now)
 	var posts []navettePost
 	for key, c := range open {
+		if c.item.Target != "" {
+			c.item.Description += "\n\n" + dispatchedHint
+		}
 		prev, posted := st.Navette[key]
 		same := prev.Description == c.item.Description && slices.Equal(prev.Actions, c.actions)
 		archivable := c.notice && prev.Description != "" && slices.EqualFunc(prev.Actions, c.actions, sameButRun)
@@ -365,6 +368,8 @@ func reportCondition(p *config.Project, item notify.NavetteItem, pb problem.Prob
 	item.Status, item.Description = navetteWaiting, b.String()
 	return navetteCondition{event: pb.Kind, item: item, sig: pb.Kind + ":" + r.ID, since: pb.Since}
 }
+
+const dispatchedHint = "Session lancée par une option de cet item : charge le skill `ags-config` et passe l'action à `ags action`, sans rien lancer d'autre ; n'archive pas l'item et ne ferme pas le tab, ags s'en charge."
 
 const (
 	approveOptionPrefix = "Approuver ce diff"

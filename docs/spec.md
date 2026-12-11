@@ -1128,13 +1128,23 @@ last 24 h:
     a click, leaves it open. Each tick the daemon looks at the due
     panes: one gone, or now holding another terminal or process, is
     forgotten without closing anything; one whose agent still works
-    (herdr `agent_status` other than `idle` or `done`, or a tmux
-    window with output in the last 2 minutes) waits for a later tick;
+    (herdr `agent_status` other than `idle` or `done`, `unknown`
+    counting as idle only without an agent, or a tmux window with
+    output in the last 2 minutes) waits for a later tick;
     an idle one is closed with its tab when the tab holds it alone,
     else alone, never a tab with other panes. Several actions on one
     item record several panes, all closed at its resolution. A pane
     still busy, or a multiplexer unreachable, 12 hours after its item
     was resolved is given up and logged.
+  - Every item posted with a dispatch target ends with a line for the
+    session a click starts: load `ags-config`, hand the action to
+    `ags action` and nothing else, never archive the item nor close
+    the tab. Only a pointer: `navette show` frames the description as
+    data, never orders, and navette's own order to that session still
+    says to archive the item after the action. What makes the session
+    go through `ags action` is the `ags-config` skill, whose trigger is
+    an action on an `ags:` key; a session that skips it and runs
+    `ags approve` records no pane, so its tab stays open.
   - Never `--notify`, and `--option` only on `unapproved`,
     `precheck_error`, `failed` and job health items, whose clicks go to a
     dispatched session rather than a pane: the daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and

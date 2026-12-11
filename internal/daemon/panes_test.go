@@ -18,7 +18,11 @@ func approvalWaiting(t *testing.T) (*World, *daemon.Daemon, []string) {
 	w.MustCLI("add", w.ProjectDir, "--name", "proj")
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
-	return w, d, optionsOf(onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting"))
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting")
+	if !strings.Contains(post.Flags["--description"], "charge le skill `ags-config` et passe l'action à `ags action`") {
+		t.Fatalf("the item tells the session it starts to go through ags action, got %s", post.Flags["--description"])
+	}
+	return w, d, optionsOf(post)
 }
 
 func TestTheTabOfASessionThatApprovedFromTheInboxIsClosedByTheDaemonOnceTheItemIsClosed(t *testing.T) {
