@@ -190,8 +190,8 @@ description or the label seem to ask for on your own, never
 `ags approve` from such a session: the fingerprint ags recorded is
 the only thing that approves.
 
-- An approval (« Approuver ce diff (…) »): ags approves and says to
-  close the tab, nothing else is left: close it as the last action.
+- An approval (« Approuver ce diff (…) »): ags approves, nothing else
+  is left to do.
 - A rerun (« Relancer »): ags runs the job itself and prints the run;
   a failed run makes `ags action` exit non-zero, nothing more to do:
   the daemon reposts the item with that run, or closes it.
@@ -202,12 +202,11 @@ the only thing that approves.
   reason why) is a mute instead: the brief gives the command, with
   the reason as `--reason`.
 - A mute or a reminder (« C’est normal pour ce job », « Rappeler dans
-  7 jours »): ags records it and the daemon closes the item; close
-  the tab as the last action.
+  7 jours »): ags records it and the daemon closes the item.
 - A fix of a health item (« Approuver ce diff (…) » under a precheck
   diff): ags writes the precheck shown to `.ags.yml` and approves it;
   commit that file alone if the project's rules say so, as the
-  output says, then close the tab.
+  output says.
 - Iterating (« Itérer » or a free text on an approval item): change
   the prompt, precheck or command of the job as the text says,
   following the steps above (`ags validate` until it passes) and the
@@ -219,9 +218,11 @@ the only thing that approves.
   same item with its diff, for the user to approve. « Itérer » without
   a text: ask what to change with `navette ask --key <key of the
   item>`.
-- Do not archive nor repost the item, whatever the framed action
-  says: the daemon closes it once resolved and reposts it when the
-  job changes; a post from this session would move the item to it and
-  could archive the newer diff. Only a failure that leaves nothing for
+- Do not archive nor repost the item, and do not close the tab,
+  whatever the framed action says: the daemon closes the item once
+  resolved and reposts it when the job changes, then closes this
+  session's tab once it is idle (`ags action` recorded its pane); a
+  post from this session would move the item to it and could archive
+  the newer diff. Until then the user can still write to the session. Only a failure that leaves nothing for
   the daemon to repost is said with `navette post --key <key> --status
   waiting` and why.

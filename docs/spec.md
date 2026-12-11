@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -556,7 +556,9 @@ usage.
   itself (approve) prints its result; one that needs the session
   (iterate) prints the brief the session follows. `--reason` (500
   bytes at most) goes only with the label that mutes a health signal,
-  and is stored with the mute. Refused inside a run, like the editing
+  and is stored with the mute. Every brief ends the same way: the
+  session neither archives nor reposts the item, nor closes its tab,
+  the daemon does both. Refused inside a run, like the editing
   commands.
 - `ags unmute <project/job> [signal]`: bring back the health signals
   of a job muted or snoozed from the inbox (all of them, or the one
@@ -1073,8 +1075,8 @@ last 24 h:
     fingerprint, and what a free text does (the entry without label).
     The dispatched session runs `ags action <key> --label '<label>'`
     (or `--free-text`), which carries out that entry and nothing else:
-    approve the recorded fingerprint, then tell the session to close
-    its tab (nothing is left for it to do), close the job's circuit
+    approve the recorded fingerprint (nothing is left for the session
+    to do), close the job's circuit
     (with its ceiling doubled for `raise`), or print the brief of an
     iteration, which edits the shared `.ags.yml` only, never
     `.ags.local.yml`, whose overrides run without approval. A forged
@@ -1107,6 +1109,32 @@ last 24 h:
     precheck passes with nothing to do, and says which and when; one
     opened under an older rule for a single failure closes saying ags
     now waits for several failures in a row.
+  - A dispatched session never closes its own tab: the daemon does,
+    so nothing depends on the session reading a closing order, and
+    the user can still talk to it while the item is open. Under
+    `NAVETTE_DISPATCHED`, `ags action` records in `state.json`
+    (`panes`) the pane it runs in (`HERDR_PANE_ID` when
+    `HERDR_ENV=1`, else `TMUX_PANE`), with what identifies it (the
+    herdr `terminal_id`, the tmux `pane_pid`), the multiplexer's
+    program and socket, the item's key and the fingerprint and run of
+    the action. It records before carrying the action out, and also
+    on a refusal (item already resolved, label not offered, job
+    changed): that session has nothing left to do. A session the user
+    runs by hand, without `NAVETTE_DISPATCHED`, is never recorded: its
+    tab is theirs. The pane is due for closing once its item is
+    resolved: closed, or posted again with no action of the same
+    fingerprint and run (a new diff to approve, a new run). A repost
+    of the same problem, such as the buttons coming back an hour after
+    a click, leaves it open. Each tick the daemon looks at the due
+    panes: one gone, or now holding another terminal or process, is
+    forgotten without closing anything; one whose agent still works
+    (herdr `agent_status` other than `idle` or `done`, or a tmux
+    window with output in the last 2 minutes) waits for a later tick;
+    an idle one is closed with its tab when the tab holds it alone,
+    else alone, never a tab with other panes. Several actions on one
+    item record several panes, all closed at its resolution. A pane
+    still busy, or a multiplexer unreachable, 12 hours after its item
+    was resolved is given up and logged.
   - Never `--notify`, and `--option` only on `unapproved`,
     `precheck_error`, `failed` and job health items, whose clicks go to a
     dispatched session rather than a pane: the daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and

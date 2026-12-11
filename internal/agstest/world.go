@@ -17,6 +17,7 @@ import (
 	"github.com/skelz0r/ags/internal/cli"
 	"github.com/skelz0r/ags/internal/daemon"
 	"github.com/skelz0r/ags/internal/notify"
+	"github.com/skelz0r/ags/internal/pane"
 	"github.com/skelz0r/ags/internal/paths"
 )
 
@@ -132,6 +133,9 @@ func New(t *testing.T) *World {
 	w.Env = map[string]string{"AGS_HOME": filepath.Join(root, "ags"), "HOME": w.Home, "PATH": filepath.Join(root, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")}
 	w.Write(filepath.Join(root, "bin", "navette"), fakeNavette(root))
 	os.Chmod(filepath.Join(root, "bin", "navette"), 0o755)
+	w.Write(filepath.Join(root, "bin", "herdr"), fakeHerdr(filepath.Join(root, "herdr")))
+	os.Chmod(filepath.Join(root, "bin", "herdr"), 0o755)
+	os.MkdirAll(filepath.Join(root, "herdr", "panes"), 0o755)
 	w.Paths = paths.Resolve(w.getenv)
 	for _, dir := range []string{w.Home, w.ProjectDir, w.Paths.ConfigDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -241,7 +245,7 @@ func (w *World) Daemon() *daemon.Daemon {
 		w.T.Fatal(err)
 	}
 	w.T.Cleanup(func() { log.Close() })
-	d, err := daemon.New(daemon.Options{Paths: w.Paths, Notifier: w.Notes, Navette: notify.Navette{Getenv: w.getenv}, Log: log, Now: func() time.Time { return w.Now }})
+	d, err := daemon.New(daemon.Options{Paths: w.Paths, Notifier: w.Notes, Navette: notify.Navette{Getenv: w.getenv}, Panes: pane.Muxes{Getenv: w.getenv}, Log: log, Now: func() time.Time { return w.Now }})
 	if err != nil {
 		w.T.Fatal(err)
 	}
@@ -482,4 +486,51 @@ func (w *World) NavettePostsFor(key string) []NavettePost {
 		}
 	}
 	return posts
+}
+
+func fakeHerdr(dir string) string {
+	return fmt.Sprintf(`#!/bin/sh
+dir=%[1]s
+printf '%%s\n' "$*" >> "$dir/calls.log"
+tabbed() { grep -l "\"tab_id\":\"$1\"" "$dir"/panes/* 2>/dev/null; }
+case "$1 $2" in
+"pane get")
+  if [ -f "$dir/panes/$3" ]; then cat "$dir/panes/$3"; exit 0; fi
+  printf '{"error":{"code":"pane_not_found","message":"pane %%s not found"}}\n' "$3"; exit 1 ;;
+"tab get") printf '{"result":{"tab":{"tab_id":"%%s","pane_count":%%d}}}\n' "$3" "$(tabbed "$3" | wc -l)" ;;
+"tab close") tabbed "$3" | while read -r f; do rm -f "$f"; done ;;
+"pane close") rm -f "$dir/panes/$3" ;;
+*) echo "fake herdr: unexpected $*" >&2; exit 2 ;;
+esac
+`, dir)
+}
+
+func (w *World) HerdrPane(id, tab, terminal, status string) {
+	w.T.Helper()
+	data, _ := json.Marshal(map[string]any{"result": map[string]any{"pane": map[string]string{
+		"pane_id": id, "tab_id": tab, "terminal_id": terminal, "agent": "claude", "agent_status": status,
+	}}})
+	w.Write(filepath.Join(w.Root, "herdr", "panes", id), string(data))
+}
+
+func (w *World) HerdrPaneOpen(id string) bool {
+	_, err := os.Stat(filepath.Join(w.Root, "herdr", "panes", id))
+	return err == nil
+}
+
+func (w *World) HerdrCloses() []string {
+	data, _ := os.ReadFile(filepath.Join(w.Root, "herdr", "calls.log"))
+	var closes []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, " close ") {
+			closes = append(closes, line)
+		}
+	}
+	return closes
+}
+
+func (w *World) DispatchedInHerdr(paneID string) {
+	w.Env["NAVETTE_DISPATCHED"] = "dispatch:" + w.ProjectDir
+	w.Env["HERDR_ENV"] = "1"
+	w.Env["HERDR_PANE_ID"] = paneID
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/daemon"
 	"github.com/skelz0r/ags/internal/notify"
+	"github.com/skelz0r/ags/internal/pane"
 	"github.com/skelz0r/ags/internal/paths"
 	"github.com/skelz0r/ags/internal/service"
 	"github.com/skelz0r/ags/internal/state"
@@ -189,7 +190,7 @@ func (a *App) daemon(args []string) (result, error) {
 		return result{}, err
 	}
 	defer log.Close()
-	d, err := daemon.New(daemon.Options{Paths: a.paths, Notifier: a.Notifier, Navette: notify.Navette{Getenv: a.Getenv}, Log: log, Now: a.Now})
+	d, err := daemon.New(daemon.Options{Paths: a.paths, Notifier: a.Notifier, Navette: notify.Navette{Getenv: a.Getenv}, Panes: pane.Muxes{Getenv: a.Getenv}, Log: log, Now: a.Now})
 	if err != nil {
 		return result{}, err
 	}

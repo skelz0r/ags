@@ -112,7 +112,8 @@ run it names.
   an approval of the new version for the user.
 - The cause is outside the job (an access, a network, a script of the
   project): fix it, then check it with the rerun command the brief
-  gives; the daemon reposts the item with the result, or closes it.
+  gives; the daemon reposts the item with the result, or closes it,
+  then closes this tab: archive nothing, close nothing.
 - Only the user can fix it (a credential, a paid account, a decision):
   ask with `navette ask --key <key>` what you need, and change nothing
   else.

@@ -35,6 +35,7 @@ type Options struct {
 	Paths    paths.Paths
 	Notifier runner.Notifier
 	Navette  NavettePoster
+	Panes    PaneCloser
 	Log      io.Writer
 	Now      func() time.Time
 }
@@ -61,6 +62,7 @@ type Daemon struct {
 	mu             sync.Mutex
 	running        map[string]*state.Run
 	navetteBusy    bool
+	panesBusy      bool
 	navetteFailing bool
 	navetteRetryAt time.Time
 	sem            chan struct{}
@@ -221,6 +223,7 @@ func (d *Daemon) Tick(now time.Time) error {
 		}
 	}
 	d.reconcileNavette(now)
+	d.closePanes(now)
 	return nil
 }
 

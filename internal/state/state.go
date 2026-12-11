@@ -56,6 +56,39 @@ const (
 	ActionFix      = "fix"
 )
 
+type DispatchedPane struct {
+	Item        string    `json:"item"`
+	Mux         string    `json:"mux"`
+	ID          string    `json:"id"`
+	Identity    string    `json:"identity"`
+	Program     string    `json:"program"`
+	Socket      string    `json:"socket,omitempty"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Run         string    `json:"run,omitempty"`
+	At          time.Time `json:"at"`
+	ResolvedAt  time.Time `json:"resolved_at,omitempty"`
+}
+
+func (p DispatchedPane) Same(other DispatchedPane) bool {
+	return p.Mux == other.Mux && p.ID == other.ID && p.Identity == other.Identity && p.Item == other.Item && p.At.Equal(other.At)
+}
+
+func (p DispatchedPane) Resolved(st *State) bool {
+	if !p.ResolvedAt.IsZero() {
+		return true
+	}
+	item, open := st.Navette[p.Item]
+	if !open {
+		return true
+	}
+	for _, a := range item.Actions {
+		if a.Fingerprint == p.Fingerprint && a.Run == p.Run {
+			return false
+		}
+	}
+	return true
+}
+
 type NavetteAction struct {
 	Label       string `json:"label,omitempty"`
 	Kind        string `json:"kind"`
@@ -92,6 +125,7 @@ type State struct {
 	Handoffs        map[string]*Handoffs   `json:"handoffs,omitempty"`
 	Circuits        map[string]*Circuit    `json:"circuits,omitempty"`
 	Holds           map[string]SignalHold  `json:"holds,omitempty"`
+	Panes           []DispatchedPane       `json:"panes,omitempty"`
 	Daemon          Daemon                 `json:"daemon"`
 	LastPrune       time.Time              `json:"last_prune"`
 }
