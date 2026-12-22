@@ -28,6 +28,9 @@ Read before concluding; every command accepts `--json`.
      and records `skipped (circuit open)`. Find why it loops (often a
      `loop` before it), fix it, then `ags resume <project>/<job>`; a
      pace that is wanted takes `max_handoffs_per_day` in the job;
+   - `navette`: navette refuses this inbox item, so its problem never
+     reached the inbox; the detail gives the client's reason. The other
+     items go through, this one is tried again every hour;
    - `machine`: the daemon has no `SSH_AUTH_SOCK`, runs an older build
      than the installed binary (`ags install` restarts it), or finds
      several `ags` in its `PATH`.

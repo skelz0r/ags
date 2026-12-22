@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -627,7 +627,10 @@ usage.
     - `precheck_flaky` (after `precheck_error`): 3 `precheck_error`
       or more in the last 24 h while the latest precheck passed, so a
       burst of errors no longer hides behind the next skip;
-    - `machine` (after `no_report`): the daemon itself, from what it
+    - `navette` (after `no_report`): an inbox item navette refuses,
+      with its key and the reason, as long as the `navette` channel is
+      on: its problem never reached the inbox;
+    - `machine` (after `navette`): the daemon itself, from what it
       recorded at start: no `SSH_AUTH_SOCK` in its environment (git
       over ssh fails with `Permission denied (publickey)`), the binary
       at its executable path is now another build than the one running
@@ -1058,11 +1061,15 @@ last 24 h:
     or command from the free text, which brings the item back with the
     new diff. The description names no fingerprint. A
     truncated diff offers « Itérer » only: what was not shown cannot be
-    approved from the phone. A navette client that refuses `--target`
-    gets the item again without target nor options, retried with them
-    every hour until navette takes them, and so does a
-    project whose directory navette cannot dispatch to (over 180
-    characters, or holding a control character). Every other post
+    approved from the phone. An item navette refuses with its target
+    (a client too old for `--target`, a project on `~` itself or
+    outside the client's `dispatch_roots`) is posted at once without
+    target nor options, ending with why it has no button. The target is
+    tried again every hour until navette takes it; while it does not,
+    the same item is not posted again, so one put off or archived stays
+    so. A project whose directory navette can never dispatch to (over
+    180 characters, or holding a control character) gets its items
+    without target from the start. Every other post
     but `done` carries `--no-options`, so the buttons leave an item
     that turns into another problem.
   - Actions by local table: only a label goes through the navette
@@ -1099,7 +1106,7 @@ last 24 h:
     meanwhile: a session that changed nothing leaves the buttons back
     on the item, one that changed the job brings it back at once. The table lives with the item's record: replaced at each
     post, dropped when the item closes, emptied when navette refuses
-    `--target` (and the item reposted within the hour, so is one whose
+    the target (tried again within the hour, so is an item whose
     recorded table differs from the one it should carry, such as items
     posted before the table existed).
   - Once the problem is gone (precheck passes, run succeeds, approved,
@@ -1154,10 +1161,26 @@ last 24 h:
     neither `LC_ALL`, `LC_CTYPE` nor `LANG` names one): launchd starts
     the daemon without any, and navette would then reject the accented
     text of the French items.
-  - A failing `navette post` (binary missing, server down, 20 s
-    timeout) never blocks a tick nor the desktop channel: the daemon
-    logs it once, retries 5 minutes later, and records an item as
-    posted only once it was. `ags doctor` checks that `navette` is
+  - A failing `navette post` never blocks a tick nor the desktop
+    channel, and an item is recorded as posted only once it was. Two
+    cases:
+    - an outage, which would fail every item: binary missing or not
+      executable, 20 s timeout, client killed, server unreachable or
+      not answering, client not configured or too old, token refused,
+      rate limit. The daemon stops there without trying the other
+      items, logs it once and retries 5 minutes later;
+    - a refusal of this item: exit 2 of the client (usage error, such
+      as a target), or any other failure, an HTTP 500 included. The
+      next items go out in the same tick. The refused one is recorded
+      in `state.json` (`navette_refused`), logged once per reason,
+      listed by `ags attention` and `ags doctor`, and tried again
+      after an hour, or at once when its status or the problem behind
+      it changes. It is forgotten once posted or once its problem is
+      gone.
+    The client exits 1 for both, so an outage is told by the start of
+    its message; a message ags does not know counts as a refusal, which
+    costs one attempt per item instead of silencing the inbox.
+    `ags doctor` checks that `navette` is
     found when the channel is on, in the shell's `PATH`: the daemon
     uses the one it was installed with, and logs in `daemon.log` when
     it cannot find it.

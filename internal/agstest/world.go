@@ -388,21 +388,39 @@ func (f *Feed) Stop() {
 
 func fakeNavette(root string) string {
 	return fmt.Sprintf(`#!/bin/sh
+key= target= previous=
+for arg in "$@"; do
+  case "$previous" in --key) key=$arg ;; --target) target=${arg#dispatch:} ;; esac
+  previous=$arg
+done
+code=0 error=
+if [ -n "$target" ] && [ -e %[1]s/navette.old ]; then
+  code=2 error="invalid option: --target"
+elif [ -n "$target" ] && [ -e %[1]s/navette.root ]; then
+  allowed=$(cat %[1]s/navette.root)
+  case "$target" in "$allowed"/*) ;; *) code=2 error="--target dispatch:$target : $target n'est sous aucune racine de dispatch_roots (config.yml du client) : $allowed" ;; esac
+fi
+if [ $code = 0 ] && [ -e %[1]s/navette.down ]; then code=1 error=$(cat %[1]s/navette.down); fi
+if [ $code = 0 ] && [ -e %[1]s/navette.refused ] && [ "$key" = "$(cat %[1]s/navette.refused)" ]; then
+  code=1 error="Certains champs ne sont pas valides. ; title : trop long"
+fi
 {
   printf 'cwd=%%s\0' "$PWD"
   printf 'bridge=%%s\0' "${CLAUDE_CODE_BRIDGE_SESSION_ID-unset}"
   printf 'pane=%%s\0' "${HERDR_PANE_ID-unset}"
   printf 'locale=%%s\0' "${LC_ALL:-${LC_CTYPE:-${LANG-}}}"
-  if [ -e %[1]s/navette.down ]; then printf 'failed=yes\0'; fi
-  case " $* " in *" --target "*) if [ -e %[1]s/navette.old ]; then printf 'failed=yes\0'; fi ;; esac
+  if [ $code != 0 ]; then printf 'failed=yes\0'; fi
   printf '%%s\0' "$@"
   printf '\036'
 } >> %[1]s/navette.log
-if [ -e %[1]s/navette.down ]; then echo "navette: server unreachable" >&2; exit 1; fi
-case " $* " in *" --target "*) if [ -e %[1]s/navette.old ]; then echo "navette: invalid option: --target" >&2; exit 1; fi ;; esac
+if [ $code != 0 ]; then printf 'navette: %%s\n' "$error" >&2; fi
+if [ $code = 2 ]; then echo "Aide : navette post --help" >&2; fi
+if [ $code != 0 ]; then exit $code; fi
 echo "Item 1 (fake)"
 `, root)
 }
+
+const NavetteUnavailable = "serveur navette indisponible (POST /api/v1/items : Errno::ECONNREFUSED), probablement en cours de redémarrage : réessaie dans une minute"
 
 type NavettePost struct {
 	Cwd, Bridge, Pane string
@@ -433,10 +451,29 @@ func (w *World) NavetteDown(down bool) {
 	w.T.Helper()
 	flag := filepath.Join(w.Root, "navette.down")
 	if down {
-		w.Write(flag, "")
+		w.Write(flag, NavetteUnavailable)
 	} else {
 		os.Remove(flag)
 	}
+}
+
+func (w *World) NavetteFailsWith(message string) {
+	w.T.Helper()
+	w.Write(filepath.Join(w.Root, "navette.down"), message)
+}
+
+func (w *World) NavetteRefuses(key string) {
+	w.T.Helper()
+	w.Write(filepath.Join(w.Root, "navette.refused"), key)
+}
+
+func (w *World) NavetteDispatchesUnder(root string) {
+	w.T.Helper()
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	w.Write(filepath.Join(w.Root, "navette.root"), resolved)
 }
 
 func (w *World) NavettePosts() []NavettePost {

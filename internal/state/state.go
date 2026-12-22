@@ -44,6 +44,14 @@ type NavetteItem struct {
 	Actions     []NavetteAction `json:"actions,omitempty"`
 }
 
+type NavetteRefusal struct {
+	Signature string    `json:"signature,omitempty"`
+	Status    string    `json:"status"`
+	Reason    string    `json:"reason"`
+	Since     time.Time `json:"since"`
+	TriedAt   time.Time `json:"tried_at"`
+}
+
 const (
 	ActionApprove  = "approve"
 	ActionIterate  = "iterate"
@@ -114,20 +122,21 @@ type Outage struct {
 }
 
 type State struct {
-	Cursors         map[string]time.Time   `json:"cursors"`
-	CursorSchedules map[string]string      `json:"cursor_schedules"`
-	LastSuccess     map[string]time.Time   `json:"last_success"`
-	Approvals       map[string]Approval    `json:"approvals"`
-	Notified        map[string]string      `json:"notified"`
-	ConfigErrors    map[string]ConfigError `json:"config_errors"`
-	Navette         map[string]NavetteItem `json:"navette,omitempty"`
-	Unavailable     map[string]Outage      `json:"unavailable,omitempty"`
-	Handoffs        map[string]*Handoffs   `json:"handoffs,omitempty"`
-	Circuits        map[string]*Circuit    `json:"circuits,omitempty"`
-	Holds           map[string]SignalHold  `json:"holds,omitempty"`
-	Panes           []DispatchedPane       `json:"panes,omitempty"`
-	Daemon          Daemon                 `json:"daemon"`
-	LastPrune       time.Time              `json:"last_prune"`
+	Cursors         map[string]time.Time      `json:"cursors"`
+	CursorSchedules map[string]string         `json:"cursor_schedules"`
+	LastSuccess     map[string]time.Time      `json:"last_success"`
+	Approvals       map[string]Approval       `json:"approvals"`
+	Notified        map[string]string         `json:"notified"`
+	ConfigErrors    map[string]ConfigError    `json:"config_errors"`
+	Navette         map[string]NavetteItem    `json:"navette,omitempty"`
+	NavetteRefused  map[string]NavetteRefusal `json:"navette_refused,omitempty"`
+	Unavailable     map[string]Outage         `json:"unavailable,omitempty"`
+	Handoffs        map[string]*Handoffs      `json:"handoffs,omitempty"`
+	Circuits        map[string]*Circuit       `json:"circuits,omitempty"`
+	Holds           map[string]SignalHold     `json:"holds,omitempty"`
+	Panes           []DispatchedPane          `json:"panes,omitempty"`
+	Daemon          Daemon                    `json:"daemon"`
+	LastPrune       time.Time                 `json:"last_prune"`
 }
 
 func (s *State) init() {
@@ -151,6 +160,9 @@ func (s *State) init() {
 	}
 	if s.Navette == nil {
 		s.Navette = map[string]NavetteItem{}
+	}
+	if s.NavetteRefused == nil {
+		s.NavetteRefused = map[string]NavetteRefusal{}
 	}
 	if s.Unavailable == nil {
 		s.Unavailable = map[string]Outage{}

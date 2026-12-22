@@ -55,6 +55,8 @@ type navetteCondition struct {
 type navettePost struct {
 	item   notify.NavetteItem
 	record *state.NavetteItem
+	prev   state.NavetteItem
+	notice bool
 }
 
 func (d *Daemon) reconcileNavette(now time.Time) {
@@ -91,10 +93,11 @@ func (d *Daemon) reconcileNavette(now time.Time) {
 
 func (d *Daemon) sendNavette(posts []navettePost, now time.Time) {
 	for _, p := range posts {
-		err := d.opts.Navette.Post(d.ctx, p.item)
-		if errors.Is(err, notify.ErrPostedWithoutActions) && p.record != nil {
-			d.logf("navette: %s posted without its actions, this navette is too old for --target", p.item.Key)
-			p.record.Description, p.record.Actions, err = "", nil, nil
+		sent, err := d.postNavette(&p)
+		var refused *notify.RefusedError
+		if errors.As(err, &refused) {
+			d.refuseNavette(p, refused.Reason, now)
+			continue
 		}
 		if err != nil {
 			d.mu.Lock()
@@ -107,14 +110,17 @@ func (d *Daemon) sendNavette(posts []navettePost, now time.Time) {
 			}
 			return
 		}
-		d.mu.Lock()
-		recovered := d.navetteFailing
-		d.navetteFailing = false
-		d.mu.Unlock()
-		if recovered {
-			d.logf("navette: posting again")
+		if sent {
+			d.mu.Lock()
+			recovered := d.navetteFailing
+			d.navetteFailing = false
+			d.mu.Unlock()
+			if recovered {
+				d.logf("navette: posting again")
+			}
 		}
 		d.store.Update(func(st *state.State) error {
+			delete(st.NavetteRefused, p.item.Key)
 			if p.record != nil {
 				st.Navette[p.item.Key] = *p.record
 			} else {
@@ -122,8 +128,78 @@ func (d *Daemon) sendNavette(posts []navettePost, now time.Time) {
 			}
 			return nil
 		})
-		d.logf("navette: %s posted %s", p.item.Key, p.item.Status)
+		if sent {
+			d.logf("navette: %s posted %s", p.item.Key, p.item.Status)
+		}
 	}
+}
+
+func (d *Daemon) postNavette(p *navettePost) (sent bool, err error) {
+	err = d.opts.Navette.Post(d.ctx, p.item)
+	var refused *notify.RefusedError
+	if p.item.Target == "" || !errors.As(err, &refused) {
+		return err == nil, err
+	}
+	bare := p.item
+	bare.Target, bare.Options = "", nil
+	bare.Description = strings.TrimSuffix(bare.Description, "\n\n"+dispatchedHint) + "\n\n" + withoutButtons(refused.Reason)
+	alreadyBare := p.prev.Description != "" && len(p.prev.Actions) == 0 && p.prev.Signature == p.record.Signature && p.prev.Status == p.record.Status
+	p.record.Actions = nil
+	if alreadyBare && (p.notice || p.prev.Description == bare.Description) {
+		p.record.Description = p.prev.Description
+		return false, nil
+	}
+	if err := d.opts.Navette.Post(d.ctx, bare); err != nil {
+		return false, err
+	}
+	p.record.Description = bare.Description
+	d.logf("navette: %s posted without its actions: %v", p.item.Key, refused)
+	return true, nil
+}
+
+func withoutButtons(reason string) string {
+	return "Cet item est sans bouton, navette les a refusés : " + inlineCode(reason) + ". Ce que le texte propose depuis l'inbox se fait devant le Mac."
+}
+
+func (d *Daemon) refuseNavette(p navettePost, reason string, now time.Time) {
+	refusal := state.NavetteRefusal{Signature: p.signature(), Status: p.item.Status, Reason: reason, Since: now, TriedAt: now}
+	known := false
+	d.store.Update(func(st *state.State) error {
+		if prev, ok := st.NavetteRefused[p.item.Key]; ok {
+			refusal.Since, known = prev.Since, prev.Reason == reason
+		}
+		st.NavetteRefused[p.item.Key] = refusal
+		return nil
+	})
+	if !known {
+		d.logf("navette: %s refused, retrying every %s: %s", p.item.Key, config.FormatDuration(NavetteRepostEvery), reason)
+	}
+}
+
+func (p navettePost) signature() string {
+	if p.record == nil {
+		return ""
+	}
+	return p.record.Signature
+}
+
+func (d *Daemon) forgetNavetteRefusals(st *state.State, open map[string]navetteCondition) {
+	var gone []string
+	for key := range st.NavetteRefused {
+		_, isOpen := open[key]
+		if _, posted := st.Navette[key]; !isOpen && !posted {
+			gone = append(gone, key)
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	d.store.Update(func(st *state.State) error {
+		for _, key := range gone {
+			delete(st.NavetteRefused, key)
+		}
+		return nil
+	})
 }
 
 func (d *Daemon) navettePosts(now time.Time) []navettePost {
@@ -132,6 +208,7 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 		return nil
 	}
 	open, kept := d.navetteConditions(st, now)
+	d.forgetNavetteRefusals(st, open)
 	var posts []navettePost
 	for key, c := range open {
 		if c.item.Target != "" {
@@ -143,7 +220,7 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 		if posted && prev.Signature == c.sig && prev.Status == c.item.Status && (same || archivable || now.Sub(prev.PostedAt) < NavetteRepostEvery) {
 			continue
 		}
-		posts = append(posts, navettePost{item: c.item, record: &state.NavetteItem{
+		posts = append(posts, navettePost{item: c.item, prev: prev, notice: c.notice, record: &state.NavetteItem{
 			Title: c.item.Title, Dir: c.item.Dir, Signature: c.sig, Status: c.item.Status, Since: c.since, Description: c.item.Description, PostedAt: now, Actions: c.actions,
 		}})
 	}
@@ -155,6 +232,10 @@ func (d *Daemon) navettePosts(now time.Time) []navettePost {
 			Key: key, Dir: prev.Dir, Title: prev.Title, Status: navetteDone, Description: d.resolution(st, key, prev, now),
 		}})
 	}
+	posts = slices.DeleteFunc(posts, func(p navettePost) bool {
+		refused, ok := st.NavetteRefused[p.item.Key]
+		return ok && refused.Signature == p.signature() && refused.Status == p.item.Status && now.Sub(refused.TriedAt) < NavetteRepostEvery
+	})
 	sort.Slice(posts, func(i, j int) bool { return posts[i].item.Key < posts[j].item.Key })
 	return posts
 }

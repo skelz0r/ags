@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,11 +25,12 @@ const (
 	AttentionMissed        = problem.Missed
 	AttentionUnapproved    = "unapproved"
 	AttentionMachine       = "machine"
+	AttentionNavette       = "navette"
 
 	recentWindow = 24 * time.Hour
 )
 
-var attentionOrder = []string{AttentionDaemon, AttentionConfig, problem.CircuitOpen, problem.Loop, AttentionPrecheckError, problem.PrecheckFlaky, AttentionFailed, AttentionBlocked, AttentionAgentFailed, AttentionNoReport, AttentionMachine, AttentionMissed, AttentionUnapproved,
+var attentionOrder = []string{AttentionDaemon, AttentionConfig, problem.CircuitOpen, problem.Loop, AttentionPrecheckError, problem.PrecheckFlaky, AttentionFailed, AttentionBlocked, AttentionAgentFailed, AttentionNoReport, AttentionNavette, AttentionMachine, AttentionMissed, AttentionUnapproved,
 	problem.SilentSkip, problem.SkipWarnings, problem.Unproductive, problem.SlowPrecheck}
 
 type AttentionItem struct {
@@ -96,6 +99,9 @@ func (a *App) collectAttention() (Attention, error) {
 	}
 
 	m, machineIssues := a.loadMachine()
+	if m.HasChannel(config.ChannelNavette) {
+		at.Items = append(at.Items, refusedItems(st)...)
+	}
 	home := a.Getenv("HOME")
 	for _, issue := range machineIssues {
 		at.Items = append(at.Items, configItem("", issue, home))
@@ -156,6 +162,16 @@ func (a *App) collectAttention() (Attention, error) {
 		return x.Key < y.Key
 	})
 	return at, nil
+}
+
+func refusedItems(st *state.State) []AttentionItem {
+	var items []AttentionItem
+	for _, key := range slices.Sorted(maps.Keys(st.NavetteRefused)) {
+		refused := st.NavetteRefused[key]
+		items = append(items, AttentionItem{Kind: AttentionNavette, Since: &refused.Since, Last: &refused.TriedAt,
+			Summary: fmt.Sprintf("navette refuses the inbox item %s (%s): %s", key, refused.Status, oneLine(refused.Reason))})
+	}
+	return items
 }
 
 func configItem(project string, issue config.Issue, home string) AttentionItem {
@@ -254,7 +270,7 @@ func (i AttentionItem) Headline(now time.Time) string {
 	switch {
 	case i.Kind == AttentionPrecheckError || i.Kind == AttentionFailed:
 		parts = append(parts, "failing since "+ago(now, *i.Since))
-	case i.Kind == AttentionNoReport || i.Kind == AttentionMissed:
+	case i.Kind == AttentionNoReport || i.Kind == AttentionMissed || i.Kind == AttentionNavette:
 		parts = append(parts, "since "+ago(now, *i.Since))
 	case i.Last != nil:
 		parts = append(parts, ago(now, *i.Last)+" ago")

@@ -187,7 +187,7 @@ func TestAnUnreachableNavetteNeverStopsTheDaemonAndIsRetriedLater(t *testing.T) 
 		t.Fatalf("expected one attempt, then a pause before retrying, got %d", attempts)
 	}
 	log, _ := os.ReadFile(w.Paths.DaemonLog())
-	if strings.Count(string(log), "not posted") != 1 || !strings.Contains(string(log), "server unreachable") {
+	if strings.Count(string(log), "not posted") != 1 || !strings.Contains(string(log), "serveur navette indisponible") {
 		t.Fatalf("expected the failure logged once, got:\n%s", log)
 	}
 

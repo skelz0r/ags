@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -30,9 +32,30 @@ type NavetteItem struct {
 	Options     []string
 }
 
-const oldClient = "invalid option: --target"
+const (
+	exitUsage         = 2
+	exitNotExecutable = 126
+	exitNotFound      = 127
+)
 
-var ErrPostedWithoutActions = errors.New("navette refuses --target: item posted without its actions")
+var channelFailures = []string{
+	"serveur navette indisponible",
+	"server_url et device_token",
+	"Token absent",
+	"Ce client est trop ancien",
+	"Trop d'essais",
+}
+
+var (
+	requestFailure = regexp.MustCompile(`^POST /\S* : `)
+	httpStatus     = regexp.MustCompile(`^POST /\S* : \d{3}$`)
+)
+
+type RefusedError struct {
+	Reason string
+}
+
+func (e *RefusedError) Error() string { return "navette refused the item: " + e.Reason }
 
 type Navette struct {
 	Getenv func(string) string
@@ -56,23 +79,12 @@ func (n Navette) Post(ctx context.Context, item NavetteItem) error {
 	if err != nil {
 		return err
 	}
-	err = n.post(ctx, program, item, true)
-	if err != nil && item.Target != "" && strings.Contains(err.Error(), oldClient) {
-		if err := n.post(ctx, program, item, false); err != nil {
-			return err
-		}
-		return ErrPostedWithoutActions
-	}
-	return err
-}
-
-func (n Navette) post(ctx context.Context, program string, item NavetteItem, routed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, navetteTimeout)
 	defer cancel()
 	args := []string{"post",
 		"--key", item.Key, "--type", NavetteType, "--title", item.Title,
 		"--status", item.Status, "--description", item.Description}
-	if routed && item.Target != "" && len(item.Options) > 0 {
+	if item.Target != "" && len(item.Options) > 0 {
 		args = append(args, "--target", item.Target)
 		for _, option := range item.Options {
 			args = append(args, "--option", option)
@@ -90,10 +102,41 @@ func (n Navette) post(ctx context.Context, program string, item NavetteItem, rou
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("navette post timed out after %s", navetteTimeout)
 	}
-	if err != nil {
-		return fmt.Errorf("navette post: %v: %s", err, firstLine(string(out)))
+	if err == nil {
+		return nil
 	}
-	return nil
+	reason := clientError(string(out))
+	var exit *exec.ExitError
+	if ctx.Err() == nil && errors.As(err, &exit) && refusal(exit.ExitCode(), reason) {
+		return &RefusedError{Reason: cmp.Or(reason, err.Error())}
+	}
+	return fmt.Errorf("navette post: %v: %s", err, reason)
+}
+
+func refusal(exitCode int, reason string) bool {
+	switch exitCode {
+	case exitUsage:
+		return true
+	case -1, exitNotExecutable, exitNotFound:
+		return false
+	}
+	for _, failure := range channelFailures {
+		if strings.HasPrefix(reason, failure) {
+			return false
+		}
+	}
+	return !requestFailure.MatchString(reason) || httpStatus.MatchString(reason)
+}
+
+func clientError(output string) string {
+	const prefix = "navette: "
+	lines := strings.Split(output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if reason, ok := strings.CutPrefix(lines[i], prefix); ok {
+			return strings.TrimSpace(reason)
+		}
+	}
+	return firstLine(output)
 }
 
 func (n Navette) env() []string {
