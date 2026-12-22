@@ -1,8 +1,10 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"syscall"
@@ -208,20 +210,25 @@ func Open(p paths.Paths) (*Store, error) {
 }
 
 func (s *Store) Read() (*State, error) {
+	st, _, err := s.read()
+	return st, err
+}
+
+func (s *Store) read() (*State, []byte, error) {
 	st := &State{}
 	data, err := os.ReadFile(s.Paths.StateFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		st.init()
-		return st, nil
+		return st, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := json.Unmarshal(data, st); err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("%s is unreadable: %w", s.Paths.StateFile(), err)
 	}
 	st.init()
-	return st, nil
+	return st, data, nil
 }
 
 func (s *Store) Update(fn func(*State) error) error {
@@ -234,7 +241,7 @@ func (s *Store) Update(fn func(*State) error) error {
 		return err
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	st, err := s.Read()
+	st, stored, err := s.read()
 	if err != nil {
 		return err
 	}
@@ -245,5 +252,12 @@ func (s *Store) Update(fn func(*State) error) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(s.Paths.StateFile(), append(data, '\n'), 0o600)
+	data = append(data, '\n')
+	if bytes.Equal(data, stored) {
+		return nil
+	}
+	if err := config.WriteFileAtomic(s.Paths.StateFile(), data, 0o600); err != nil {
+		return fmt.Errorf("%s cannot be saved: %w", s.Paths.StateFile(), err)
+	}
+	return nil
 }

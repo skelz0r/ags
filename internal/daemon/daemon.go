@@ -67,6 +67,8 @@ type Daemon struct {
 	panesBusy      bool
 	navetteFailing bool
 	navetteRetryAt time.Time
+	halt           halt
+	self           state.Daemon
 	sem            chan struct{}
 	wg             sync.WaitGroup
 	ctx            context.Context
@@ -131,10 +133,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return ErrAlreadyRunning
 	}
 	started := d.opts.Now()
+	d.self = describeSelf(started)
 	d.store.Update(func(st *state.State) error {
-		st.Daemon.PID, st.Daemon.StartedAt = os.Getpid(), started
-		st.Daemon.Executable, st.Daemon.Revision, st.Daemon.Env = buildinfo.Executable(), buildinfo.Revision(), buildinfo.Env(os.Getenv)
-		st.Daemon.BuiltAt = buildinfo.ModTime(st.Daemon.Executable)
+		last := st.Daemon.LastTick
+		st.Daemon = d.self
+		st.Daemon.LastTick = last
 		return nil
 	})
 	d.logf("daemon started, pid %d", os.Getpid())
@@ -155,6 +158,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func describeSelf(startedAt time.Time) state.Daemon {
+	self := state.Daemon{PID: os.Getpid(), StartedAt: startedAt, Executable: buildinfo.Executable(), Revision: buildinfo.Revision(), Env: buildinfo.Env(os.Getenv)}
+	self.BuiltAt = buildinfo.ModTime(self.Executable)
+	return self
 }
 
 func (d *Daemon) Stop() {
@@ -184,10 +193,12 @@ func (d *Daemon) Tick(now time.Time) error {
 	var decisions []*decision
 	err := d.store.Update(func(st *state.State) error {
 		last := st.Daemon.LastTick
-		st.Daemon.LastTick = now
-		if st.Daemon.PID == 0 {
+		if d.self.StartedAt.IsZero() {
 			st.Daemon.PID = os.Getpid()
+		} else if !st.Daemon.StartedAt.Equal(d.self.StartedAt) {
+			st.Daemon = d.self
 		}
+		st.Daemon.LastTick = now
 		d.recordConfigErrors(st, now, &reloadNotes)
 		if !last.IsZero() && now.Sub(last) > OnTime {
 			d.holdUntil = now.Add(WakeDelay)
@@ -206,14 +217,20 @@ func (d *Daemon) Tick(now time.Time) error {
 	})
 	if err != nil {
 		d.release(decisions, err)
+		d.reportHalt(err, now)
 		return err
 	}
+	d.endHalt(now)
 	for _, n := range reloadNotes {
 		d.notify(n)
 	}
 	for _, dec := range decisions {
 		for _, r := range dec.records {
-			if entry, _ := d.store.Record(r); entry == r {
+			entry, err := d.store.Record(r)
+			if err != nil {
+				d.logf("%s: cannot record %s entry: %v", r.Key(), r.Status, err)
+			}
+			if entry == r {
 				d.logf("%s %s: %s %s", r.Key(), r.ScheduledFor.Format(time.RFC3339), r.Status, r.Reason)
 			}
 		}
@@ -421,6 +438,7 @@ func (d *Daemon) reserve(decisions []*decision) {
 		}
 		if err := d.store.SaveRun(dec.start); err != nil {
 			d.logf("%s: cannot record run: %v", dec.start.Key(), err)
+			dec.notify = append(dec.notify, note{state.StatusFailed, "ags: " + dec.start.Key() + " did not run", "its run cannot be recorded: " + err.Error()})
 			dec.start = nil
 			continue
 		}

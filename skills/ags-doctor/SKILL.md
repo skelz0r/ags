@@ -91,7 +91,11 @@ Read before concluding; every command accepts `--json`.
      `report_within` (24h by default).
 4. `ags show <run id> --json`: rendered prompt, precheck output, stdout,
    stderr, exit code, argv, report.
-5. If nothing was recorded at all: the job is new (nothing fires for
+5. If commands fail with `state.json is unreadable`: no job runs
+   until it is repaired. Show the user the file and its size; never
+   remove nor rewrite it without their order, a fresh one forgets every
+   cursor and approval, an older copy makes occurrences run again.
+6. If nothing was recorded at all: the job is new (nothing fires for
    the past), the project file is invalid (`ags validate <path>`), or
    the daemon was not running (on Linux, often a logout without
    `loginctl enable-linger`).

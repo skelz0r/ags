@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock` | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -119,7 +119,8 @@ precheck_timeout: 60s
 ```
 
 `notifications.on` takes `failed`, `missed`, `precheck_error`,
-`invalid` (a config error), `unapproved`, `no_report` (a hand-off
+`invalid` (a config error, or a state the daemon cannot read or
+write), `unapproved`, `no_report` (a hand-off
 with no `ags report` past the command's `report_within`), `blocked`
 (the last report of a job is `blocked`, navette only) and `health`
 (the health signals of a job or of the daemon, see `ags attention`,
@@ -747,6 +748,27 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   the network to come back.
 - Commands run concurrently up to 4 at a time; a command running past
   its `timeout` is killed and the run marked `failed`.
+- A tick that cannot read or write `state.json` fires nothing. The
+  daemon says so once, not per tick, on every channel that takes
+  `invalid`: a desktop notification and the inbox item
+  `ags:machine:@state`, both naming the file. Since that state cannot
+  hold what was posted, the file `halted` in the state directory marks
+  the outage: `open` once alerted, so a restarted daemon only posts
+  the same item again, `closing` from the first tick that goes
+  through until the item is closed, so a new outage alerts again. A
+  post that fails is tried again every 5 minutes. ags never replaces
+  an unreadable `state.json` by itself: that would forget the cursors
+  and the approvals. The commands that need the state fail with its
+  path until it is repaired or removed by hand; an older copy put back
+  brings its cursors back too, so occurrences run since that copy, and
+  still within `catch_up`, run again.
+- A run that cannot be recorded does not start: it is notified as
+  `failed`, on the desktop.
+- `state.json`, `run.json` and the files ags writes in the config are
+  flushed (a write barrier on macOS, `fsync` on Linux) before they
+  replace the previous version, so a power cut leaves the old file or
+  the new one, never an empty one.
+  `state.json` is not written when nothing changed.
 - On restart, runs left `running` by a process that is gone are marked
   `failed` with reason `interrupted`. A run records the pid of its
   owner (`owner_pid`) and when that process started
