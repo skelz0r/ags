@@ -507,6 +507,49 @@ func TestATimeoutKillsTheWholeProcessGroupEvenAChildIgnoringSIGTERM(t *testing.T
 	}
 }
 
+func TestAPrecheckLeavingABackgroundChildOnStdoutIsDecidedByItsOwnExitCode(t *testing.T) {
+	for _, c := range []struct {
+		name, exit, status, reason string
+	}{
+		{"exit 0 runs the job", "0", "succeeded", ""},
+		{"exit 1 skips it", "1", "skipped", "precheck: found"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := New(t)
+			w.SharedFile(strings.Replace(weeklyAudit("    precheck_timeout: 3s\n    precheck: '(sleep 20 &) ; echo found; exit "+c.exit+"'\n"), "{run.late_by}", "{precheck.output}", 1))
+			w.Register()
+			d := w.Daemon()
+			w.Tick(d, At(19, 9, 29, 40))
+			w.Tick(d, At(19, 9, 30, 10))
+			d.Wait()
+
+			run := w.Runs()[0]
+			if run.Status != c.status || run.Reason != c.reason {
+				t.Fatalf("expected %s (%s), got %s (%s)", c.status, c.reason, run.Status, run.Reason)
+			}
+			if prompt, _ := w.Show(run.ID)["prompt"].(string); c.exit == "0" && !strings.Contains(prompt, "late by found.") {
+				t.Fatalf("expected the output of the precheck in the prompt, got %q", prompt)
+			}
+		})
+	}
+}
+
+func TestACommandLeavingABackgroundChildOnItsStdinSucceedsOnExitZero(t *testing.T) {
+	w := New(t)
+	w.Write(w.Paths.MachineConfig(), strings.Replace(MachineConfig, "commands:\n", "commands:\n  detaching:\n    argv: [\"sh\", \"-c\", \"exec 3<&0; sleep 20 & exit 0\"]\n    timeout: 3s\n", 1))
+	w.Write("long.md", strings.Repeat("Audit every file.\n", 20000))
+	w.SharedFile(strings.Replace(weeklyAudit("    command: detaching\n"), `prompt: "Audit, late by {run.late_by}."`, "prompt_file: long.md", 1))
+	w.Register()
+	d := w.Daemon()
+	w.Tick(d, At(19, 9, 29, 40))
+	w.Tick(d, At(19, 9, 30, 10))
+	d.Wait()
+
+	if run := w.Runs()[0]; run.Status != "succeeded" {
+		t.Fatalf("expected the command to succeed on its exit 0, got %s (%s)", run.Status, run.Reason)
+	}
+}
+
 func waitForCommandStart(t *testing.T, w *World, id string) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {

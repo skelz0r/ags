@@ -857,7 +857,10 @@ last 24 h:
   (`$stdout.sync = true`, `python3 -u`) or its last step is lost with
   it. Stderr goes to a file, not a pipe:
   a background child still holding it does not keep the precheck
-  waiting, and any byte on it, a lone newline included, counts.
+  waiting, and any byte on it, a lone newline included, counts. A
+  background child still holding its stdout keeps it at most 5 s
+  after the precheck exits, then what it printed so far is its output:
+  its own exit code decides, and that wait never counts as a timeout.
   `ags doctor` fails a check for each job whose latest precheck in the
   last 7 days was a `precheck_error` (the `precheck_error` item of
   `ags attention`), and for a burst of them (`precheck_flaky`).

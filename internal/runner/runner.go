@@ -414,6 +414,10 @@ func runProcess(ctx context.Context, cmd *exec.Cmd, timeout time.Duration, start
 	select {
 	case err = <-done:
 	case <-timer.C:
+		if exited(cmd) {
+			err = <-done
+			break
+		}
 		result.timedOut = true
 		err = killGroup(cmd, done)
 	case <-ctx.Done():
@@ -424,11 +428,17 @@ func runProcess(ctx context.Context, cmd *exec.Cmd, timeout time.Duration, start
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		code = exit.ExitCode()
+	} else if errors.Is(err, exec.ErrWaitDelay) {
+		code = cmd.ProcessState.ExitCode()
 	} else if err != nil {
 		code = -1
 	}
 	result.exitCode = &code
 	return result
+}
+
+func exited(cmd *exec.Cmd) bool {
+	return errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
 }
 
 func killGroup(cmd *exec.Cmd, done chan error) error {
