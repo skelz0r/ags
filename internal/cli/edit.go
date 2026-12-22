@@ -329,11 +329,17 @@ func (a *App) deleteJob(args []string) (result, error) {
 	if !*yes && !a.confirm(fmt.Sprintf("Delete %s from %s?", t.job.Key(), t.job.File)) {
 		return result{}, usageError("pass --yes to delete %s", t.job.Key())
 	}
+	if err := a.readableState(); err != nil {
+		return result{}, err
+	}
 	edits := map[string]config.Edit{t.job.File: config.DeleteJob(t.job.Name)}
 	if t.job.Origin == config.OriginShared && len(t.job.LocalOverrides) > 0 {
 		edits[t.project.LocalFile] = config.DeleteJob(t.job.Name)
 	}
 	if _, err := a.writeEdits(t, edits, []string{t.job.File, t.project.LocalFile}); err != nil {
+		return result{}, err
+	}
+	if err := a.forgetCursors(func(key string) bool { return key == t.job.Key() }); err != nil {
 		return result{}, err
 	}
 	return result{data: map[string]any{"deleted": t.job.Key(), "file": t.job.File}, text: "deleted " + t.job.Key() + " from " + t.job.File}, nil

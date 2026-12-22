@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,6 +29,9 @@ func LoadRegistry(path string) (*Registry, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("%s is empty: write \"projects: []\" for no project", path)
 	}
 	if err := yaml.Unmarshal(data, r); err != nil {
 		return nil, fmt.Errorf("%s: %v", path, err)

@@ -141,10 +141,40 @@ func (a *App) remove(args []string) (result, error) {
 	if !reg.Remove(name) {
 		return result{}, failure(CodeNotFound, "project %q is not registered", name)
 	}
+	if err := a.readableState(); err != nil {
+		return result{}, err
+	}
 	if err := reg.Save(a.paths.Registry()); err != nil {
 		return result{}, err
 	}
+	if err := a.forgetCursors(func(key string) bool { return strings.HasPrefix(key, name+"/") }); err != nil {
+		return result{}, err
+	}
 	return result{data: map[string]any{"removed": name}, text: "removed " + name + ", its history is kept"}, nil
+}
+
+func (a *App) readableState() error {
+	store, err := a.store()
+	if err != nil {
+		return err
+	}
+	_, err = store.Read()
+	return err
+}
+
+func (a *App) forgetCursors(matches func(key string) bool) error {
+	store, err := a.store()
+	if err != nil {
+		return err
+	}
+	return store.Update(func(st *state.State) error {
+		for key := range st.Cursors {
+			if matches(key) {
+				st.ForgetCursor(key)
+			}
+		}
+		return nil
+	})
 }
 
 func (a *App) projects(args []string) (result, error) {

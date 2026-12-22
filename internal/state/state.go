@@ -124,6 +124,7 @@ type Outage struct {
 type State struct {
 	Cursors         map[string]time.Time      `json:"cursors"`
 	CursorSchedules map[string]string         `json:"cursor_schedules"`
+	AbsentSince     map[string]time.Time      `json:"absent_since,omitempty"`
 	LastSuccess     map[string]time.Time      `json:"last_success"`
 	Approvals       map[string]Approval       `json:"approvals"`
 	Notified        map[string]string         `json:"notified"`
@@ -145,6 +146,9 @@ func (s *State) init() {
 	}
 	if s.CursorSchedules == nil {
 		s.CursorSchedules = map[string]string{}
+	}
+	if s.AbsentSince == nil {
+		s.AbsentSince = map[string]time.Time{}
 	}
 	if s.LastSuccess == nil {
 		s.LastSuccess = map[string]time.Time{}
@@ -173,6 +177,13 @@ func (s *State) init() {
 	if s.Circuits == nil {
 		s.Circuits = map[string]*Circuit{}
 	}
+}
+
+func (s *State) ForgetCursor(key string) {
+	delete(s.Cursors, key)
+	delete(s.CursorSchedules, key)
+	delete(s.AbsentSince, key)
+	delete(s.Unavailable, key)
 }
 
 func (s *State) Approved(j *config.Job) bool {

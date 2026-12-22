@@ -768,6 +768,17 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
 - One cursor per job, the last occurrence decided on, persisted before
   the command starts: a crash means "not run", never "run twice".
 - A new job starts at its next occurrence; nothing fires for the past.
+- A job that leaves the config keeps its cursor for 7 days
+  (`absent_since` in `state.json`), so one that comes back (a branch
+  without it checked out for a while, a file restored) is not a new
+  job: what it was due meanwhile is caught up or `missed` by the rules
+  below. Past 7 days, or after `ags delete` and `ags remove`, which
+  forget the cursor at once, the same name is a new job. A job deleted
+  by hand from the file and written again within 7 days with the same
+  schedule therefore counts as one that came back. No cursor is
+  forgotten while the registry cannot be read, or is an empty file
+  (ags writes `projects: []`), nor while its project file is invalid:
+  the 7 days start again once it can be read.
 - A job whose schedule or timezone changes starts again like a new
   job: the cursor is valid only for the schedule it was computed for,
   so it moves to the tick that sees the change, logged in

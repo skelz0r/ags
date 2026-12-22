@@ -25,6 +25,7 @@ const (
 	OnTime        = 2 * TickInterval
 	WakeDelay     = 60 * time.Second
 	MaxConcurrent = 4
+	KeepAbsent    = 7 * 24 * time.Hour
 	machineKey    = "@machine"
 	registryKey   = "@registry"
 )
@@ -236,6 +237,7 @@ func (d *Daemon) notify(n note) {
 
 func (d *Daemon) decide(st *state.State, now time.Time) []*decision {
 	var out []*decision
+	d.forgetLongAbsent(st, now)
 	known := map[string]bool{}
 	for _, name := range d.projectNames() {
 		lp := d.projects[name]
@@ -249,20 +251,51 @@ func (d *Daemon) decide(st *state.State, now time.Time) []*decision {
 		}
 		for _, job := range lp.project.Jobs {
 			known[job.Key()] = true
+			delete(st.AbsentSince, job.Key())
 			if dec := d.decideJob(st, lp.project, job, now); dec != nil {
 				dec.machine = lp.machine
 				out = append(out, dec)
 			}
 		}
 	}
-	for key := range st.Cursors {
-		if !known[key] {
-			delete(st.Cursors, key)
-			delete(st.CursorSchedules, key)
-			delete(st.Unavailable, key)
-		}
-	}
+	d.markAbsent(st, known, now)
 	return out
+}
+
+func registryBroken(st *state.State) bool {
+	_, broken := st.ConfigErrors[registryKey]
+	return broken
+}
+
+func (d *Daemon) forgetLongAbsent(st *state.State, now time.Time) {
+	for key, since := range st.AbsentSince {
+		project, _, _ := strings.Cut(key, "/")
+		lp := d.projects[project]
+		unreadable := registryBroken(st) || lp != nil && (lp.project == nil || lp.err != "")
+		if unreadable {
+			st.AbsentSince[key] = now
+			continue
+		}
+		if now.Sub(since) <= KeepAbsent {
+			continue
+		}
+		st.ForgetCursor(key)
+		d.logf("%s: absent since %s, cursor forgotten", key, since.Format(time.RFC3339))
+	}
+}
+
+func (d *Daemon) markAbsent(st *state.State, known map[string]bool, now time.Time) {
+	if registryBroken(st) {
+		return
+	}
+	for key := range st.Cursors {
+		if _, marked := st.AbsentSince[key]; marked || known[key] {
+			continue
+		}
+		st.AbsentSince[key] = now
+		delete(st.Unavailable, key)
+		d.logf("%s: no longer in the config, its cursor is kept %s in case it comes back", key, config.FormatDuration(KeepAbsent))
+	}
 }
 
 func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, now time.Time) *decision {
