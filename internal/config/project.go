@@ -344,7 +344,7 @@ func (l Loader) preprompt(p *Project, rf *rawFile) (string, error) {
 	if rf.PrepromptFile == nil {
 		return "", nil
 	}
-	text, path, err := l.readPromptFile(p.Dir, rf.PrepromptFile.Value)
+	text, path, err := l.readPromptFile(p, *rf.PrepromptFile)
 	p.Sources = append(p.Sources, path)
 	if err != nil {
 		issues.add(rf.Path, rf.PrepromptFile.Line, "preprompt_file %q: %v", rf.PrepromptFile.Value, err)
@@ -353,12 +353,21 @@ func (l Loader) preprompt(p *Project, rf *rawFile) (string, error) {
 	return text, nil
 }
 
-func (l Loader) readPromptFile(dir, rel string) (string, string, error) {
-	path := rel
+var errOutsideProject = errors.New("outside the project: a shared file only names files of its project, symbolic links resolved")
+
+func (l Loader) readPromptFile(p *Project, f field) (string, string, error) {
+	path := f.Value
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, rel)
+		path = filepath.Join(p.Dir, path)
 	}
-	data, exists, err := l.read(path)
+	source := path
+	if f.File == p.SharedFile {
+		var err error
+		if source, err = insideProject(p.Dir, path); err != nil {
+			return "", path, err
+		}
+	}
+	data, exists, err := l.read(source)
 	if err != nil {
 		return "", path, err
 	}
@@ -366,6 +375,41 @@ func (l Loader) readPromptFile(dir, rel string) (string, string, error) {
 		return "", path, fmt.Errorf("file not found")
 	}
 	return string(data), path, nil
+}
+
+func insideProject(dir, path string) (string, error) {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && (within(dir, path) || within(realDir, path)):
+		return path, nil
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return "", err
+	case err != nil, !holds(realDir, real):
+		return "", errOutsideProject
+	}
+	return real, nil
+}
+
+func holds(dir, path string) bool {
+	root, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for at := path; at != filepath.Dir(at); at = filepath.Dir(at) {
+		if info, err := os.Stat(filepath.Dir(at)); err == nil && os.SameFile(root, info) {
+			return true
+		}
+	}
+	return false
+}
+
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job, Issues) {
@@ -421,7 +465,7 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 	}
 
 	if f, ok := fields["prompt_file"]; ok {
-		text, path, err := l.readPromptFile(p.Dir, f.Value)
+		text, path, err := l.readPromptFile(p, f)
 		p.Sources = append(p.Sources, path)
 		job.PromptFile = f.Value
 		if err != nil {
@@ -503,18 +547,27 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	job.ApprovalText = l.approvalText(p, shared)
+	approvalText, err := l.approvalText(p, shared)
+	if err != nil {
+		f := shared.Fields["prompt_file"]
+		issues.add(f.File, f.Line, "job %q: prompt_file %q: %v", job.Name, f.Value, err)
+		return nil, issues
+	}
+	job.ApprovalText = approvalText
 	sum := sha256.Sum256([]byte(job.ApprovalText))
 	job.Fingerprint = hex.EncodeToString(sum[:])
 	return job, nil
 }
 
-func (l Loader) approvalText(p *Project, shared *rawJob) string {
+func (l Loader) approvalText(p *Project, shared *rawJob) (string, error) {
 	prompt := shared.Fields["prompt"].Value
 	if f, ok := shared.Fields["prompt_file"]; ok {
-		var path string
-		prompt, path, _ = l.readPromptFile(p.Dir, f.Value)
+		text, path, err := l.readPromptFile(p, f)
+		if errors.Is(err, errOutsideProject) {
+			return "", err
+		}
 		p.Sources = append(p.Sources, path)
+		prompt = text
 	}
 	command := shared.Fields["command"].Value
 	if command == "" {
@@ -527,7 +580,7 @@ func (l Loader) approvalText(p *Project, shared *rawJob) string {
 	b.WriteString(indentBlock(p.Preprompt))
 	b.WriteString("prompt:\n")
 	b.WriteString(indentBlock(prompt))
-	return b.String()
+	return b.String(), nil
 }
 
 func indentBlock(text string) string {

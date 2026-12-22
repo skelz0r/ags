@@ -54,7 +54,8 @@ Edit the jobs of a project registered with `ags`. The reference is
      local override;
    - say what to do when there is nothing to report ("If there is
      nothing new, say so and stop");
-   - long prompts go to `prompt_file: .ags/<job>.md`;
+   - long prompts go to `prompt_file: .ags/<job>.md`; in `.ags.yml` the
+     file must be inside the project, symbolic links resolved;
    - available placeholders: `{project.name}`, `{job.name}`,
      `{run.id}`, `{run.scheduled_for}`, `{run.late_by}`,
      `{precheck.output}`;

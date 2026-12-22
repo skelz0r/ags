@@ -263,10 +263,10 @@ Fields:
 |---|---|---|
 | `version` | required | `1` |
 | `timezone` | machine timezone | IANA name, for every job of the file |
-| `preprompt` / `preprompt_file` | | text put before every job's prompt of the project |
+| `preprompt` / `preprompt_file` | | text put before every job's prompt of the project, the file under the same rule as `prompt_file` |
 | `jobs.<name>` | | `[a-z0-9-]{1,40}` |
 | `schedule` | required | 5-field cron or `@hourly`, `@daily`, `@weekly`, `@monthly` (`@yearly` and `@midnight` too; no `@every`) |
-| `prompt` / `prompt_file` | one required | inline text, or a path relative to the project |
+| `prompt` / `prompt_file` | one required | inline text, or a path relative to the project; in this file, one that leaves the project, symbolic links resolved, is an error: its content is shown, and sent to the inbox, before any approval |
 | `command` | `default_command` | name of a command of the machine config |
 | `precheck` | | shell command run in the project before the job |
 | `outage_tolerance` | `30m` | how long a precheck may answer "source unavailable" (exit 75) before it becomes a `precheck_error` (see [Precheck](#precheck)) |
@@ -298,6 +298,9 @@ project file and merged into it:
   `max_handoffs_per_day`, `prompt`);
 - a job that does not exist there is a personal job and needs a full
   definition.
+
+Its `prompt_file` and `preprompt_file` may name any file of the machine:
+you write it.
 
 ```yaml
 preprompt: |
