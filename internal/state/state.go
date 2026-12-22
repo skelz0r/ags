@@ -236,5 +236,3 @@ func (s *Store) Update(fn func(*State) error) error {
 	}
 	return config.WriteFileAtomic(s.Paths.StateFile(), append(data, '\n'), 0o600)
 }
-
-var syscallZero = syscall.Signal(0)

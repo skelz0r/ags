@@ -89,7 +89,7 @@ func (a *App) runJob(args []string) (result, error) {
 		}
 		running, _ := store.ListRuns(state.Filter{Project: t.project.Name, Job: t.job.Name, Status: state.StatusRunning})
 		for _, r := range running {
-			if state.ProcessAlive(r.OwnerPID) {
+			if r.OwnerAlive() {
 				return failure(CodeBusy, "%s is already running (run %s)", t.job.Key(), r.ID)
 			}
 		}

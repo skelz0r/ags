@@ -106,7 +106,7 @@ func (d *Daemon) recoverInterrupted() error {
 		return err
 	}
 	for _, r := range runs {
-		if r.OwnerPID != os.Getpid() && state.ProcessAlive(r.OwnerPID) {
+		if r.OwnerPID != os.Getpid() && r.OwnerAlive() {
 			continue
 		}
 		now := d.opts.Now()
@@ -374,7 +374,7 @@ func (d *Daemon) isRunning(j *config.Job) bool {
 	}
 	runs, _ := d.store.ListRuns(state.Filter{Project: j.Project, Job: j.Name, Status: state.StatusRunning})
 	for _, r := range runs {
-		if r.OwnerPID != os.Getpid() && state.ProcessAlive(r.OwnerPID) {
+		if r.OwnerPID != os.Getpid() && r.OwnerAlive() {
 			return true
 		}
 	}

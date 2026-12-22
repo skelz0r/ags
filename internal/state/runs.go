@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -74,6 +73,7 @@ type Run struct {
 	Argv            []string   `json:"argv,omitempty"`
 	ExitCode        *int       `json:"exit_code,omitempty"`
 	OwnerPID        int        `json:"owner_pid,omitempty"`
+	OwnerIdentity   string     `json:"owner_identity,omitempty"`
 	AwaitsReport    bool       `json:"awaits_report,omitempty"`
 	Report          *Report    `json:"report,omitempty"`
 	PrecheckFound   bool       `json:"precheck_found,omitempty"`
@@ -505,18 +505,6 @@ func (s *Store) Prune(keep int) error {
 		}
 	}
 	return nil
-}
-
-func ProcessAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = p.Signal(syscallZero)
-	return err == nil || errors.Is(err, fs.ErrPermission)
 }
 
 func (s *Store) PrecheckRan(r *Run) bool {

@@ -747,8 +747,15 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   the network to come back.
 - Commands run concurrently up to 4 at a time; a command running past
   its `timeout` is killed and the run marked `failed`.
-- On restart, runs left `running` are marked `failed` with reason
-  `interrupted`.
+- On restart, runs left `running` by a process that is gone are marked
+  `failed` with reason `interrupted`. A run records the pid of its
+  owner (`owner_pid`) and when that process started
+  (`owner_identity`: the start time on macOS, the boot id and the
+  start tick on Linux), so a pid taken over by another process after a
+  power cut neither keeps the run open, nor records the next
+  occurrences `overlap`, nor blocks `ags run`. A run written before
+  `owner_identity` existed is judged on dates: a process started more
+  than a minute after the run is not its owner.
 - `daemon.log` gets a `started` line when a run starts, before its
   precheck, so a precheck still running or about to time out shows; a
   line when an entry ends, except an occurrence folded into a series

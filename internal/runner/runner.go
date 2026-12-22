@@ -53,6 +53,7 @@ func NewRun(p *config.Project, j *config.Job, trigger string, scheduledFor, deci
 		StartedAt:     &decidedAt,
 		Command:       j.CommandName,
 		OwnerPID:      os.Getpid(),
+		OwnerIdentity: state.ProcessIdentity(os.Getpid()),
 	}
 }
 
