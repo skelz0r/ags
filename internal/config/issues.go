@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -9,6 +10,8 @@ type Issue struct {
 	File    string `json:"file"`
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`
+
+	transient bool
 }
 
 func (i Issue) String() string {
@@ -26,6 +29,10 @@ func (is Issues) Error() string {
 		lines[i] = issue.String()
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (is Issues) Transient() bool {
+	return slices.ContainsFunc(is, func(i Issue) bool { return i.transient })
 }
 
 func (is *Issues) add(file string, line int, format string, args ...any) {

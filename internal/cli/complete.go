@@ -239,7 +239,7 @@ func (a *App) jobCandidates() []candidate {
 	m, _ := a.loadMachine()
 	var out []candidate
 	for _, e := range reg.Projects {
-		p, _ := config.Loader{Machine: m, SkipGit: true}.Load(e.Name, e.Path)
+		p, _ := config.Loader{Machine: m, SkipIgnoreCheck: true}.Load(e.Name, e.Path)
 		if p == nil {
 			continue
 		}

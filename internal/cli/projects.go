@@ -192,7 +192,7 @@ func (a *App) loadAll(only string) ([]projectView, error) {
 			continue
 		}
 		view := projectView{Name: entry.Name, Path: entry.Path, Jobs: []JobView{}}
-		p, issues := config.Loader{Machine: m, SkipGit: true}.Load(entry.Name, entry.Path)
+		p, issues := config.Loader{Machine: m, SkipIgnoreCheck: true}.Load(entry.Name, entry.Path)
 		if all := append(append(config.Issues{}, machineIssues...), issues...); len(all) > 0 {
 			view.Errors = all
 		} else {

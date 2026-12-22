@@ -47,6 +47,7 @@ type loadedProject struct {
 	sources   []string
 	err       string
 	machine   *config.Machine
+	deferred  bool
 }
 
 type Daemon struct {

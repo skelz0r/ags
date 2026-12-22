@@ -316,6 +316,28 @@ jobs:
 `ags validate` and `ags doctor` warn when the local file is not ignored
 by git (`git check-ignore`).
 
+A local file tracked by git is a config error everywhere the project is
+loaded, the daemon included: it runs without approval because you wrote
+it, which no longer holds once a pull can bring or change it. To keep
+it, read it, take it out of git (`git rm --cached`), then ignore it.
+
+- git is asked (`git ls-files`) only when the local file exists inside a
+  repository. The answer is kept until that file or the repository's
+  index changes, so a file that becomes tracked without changing is
+  caught; only a git that fails is asked again at every tick. Files are
+  compared, not names: a case-insensitive file system opens a tracked
+  `.AGS.local.yml`, or `.agſ.local.yml`, as the local file.
+- A checkout writes files before the index. While git holds `index.lock`
+  and the local file is not older than the index, the daemon keeps the
+  version in use and looks again at the next tick, the CLI asks to
+  retry. Such a lock older than 10 minutes is an error.
+- Outside a repository, or without `git` on the machine, the local file
+  is used as is. A repository without a `.git` in the project or a parent
+  directory (a bare dotfiles repository with a separate work tree) is
+  not seen. When git fails for another reason, the file is refused.
+- A local file you make a link to a versioned file is yours to choose, as
+  is a `prompt_file` it names there: a pull changes what runs, unasked.
+
 ## Prompt rendering
 
 The prompt sent to the command is, separated by blank lines: the
@@ -357,7 +379,9 @@ machine without you seeing it.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.
-- Local jobs and the local file need no approval: you wrote them.
+- Local jobs and the local file need no approval: you wrote them. Hence
+  a local file tracked by git is refused (see
+  [Local config](#local-config-agslocalyml)).
 
 ## TUI
 

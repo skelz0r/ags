@@ -107,7 +107,7 @@ func (c client) pending(target string) ([]pendingApproval, error) {
 		Pending []pendingApproval `json:"pending"`
 	}
 	data, err := c.call(&out, "approve", target)
-	if err != nil && data == nil {
+	if err != nil && (data == nil || len(out.Pending) == 0) {
 		return nil, err
 	}
 	return out.Pending, nil

@@ -13,7 +13,8 @@ Edit the jobs of a project registered with `ags`. The reference is
 - `<project>/.ags.yml`: versioned, shared with everyone who clones the
   repo. Jobs there need the user's approval (`ags approve`) once their
   prompt, precheck or command name changes.
-- `<project>/.ags.local.yml`: gitignored, personal. Overrides shared
+- `<project>/.ags.local.yml`: gitignored, personal, a config error once
+  git tracks it (it runs without approval). Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
   `precheck_timeout`, `outage_tolerance`, `catch_up`,
   `max_handoffs_per_day`, `prompt`) and holds personal jobs, which need a full

@@ -61,12 +61,18 @@ func (d *Daemon) reload() {
 			d.projects[entry.Name] = lp
 		}
 		files := append([]string{entry.Path + "/" + config.SharedFileName, entry.Path + "/" + config.LocalFileName}, lp.sources...)
-		sig := signature(files)
+		git := config.LocalFileSignature(entry.Path)
+		sig := signature(files) + git
 		if sig == lp.signature && !machineChanged && lp.err == "" {
 			continue
 		}
-		loader := config.Loader{Machine: d.machine, SkipGit: true}
+		loader := config.Loader{Machine: d.machine, SkipIgnoreCheck: true}
 		p, issues := loader.Load(entry.Name, entry.Path)
+		lp.deferred = issues.Transient()
+		if lp.deferred {
+			lp.signature = ""
+			continue
+		}
 		if len(issues) > 0 {
 			lp.err = issues.Error()
 			d.pendingErrors = append(d.pendingErrors, loadError{entry.Name, lp.err})
@@ -76,7 +82,7 @@ func (d *Daemon) reload() {
 			lp.machine = d.machine
 			lp.sources = p.Sources
 		}
-		lp.signature = signature(append([]string{entry.Path + "/" + config.SharedFileName, entry.Path + "/" + config.LocalFileName}, lp.sources...))
+		lp.signature = signature(append([]string{entry.Path + "/" + config.SharedFileName, entry.Path + "/" + config.LocalFileName}, lp.sources...)) + git
 	}
 	for name := range d.projects {
 		if !seen[name] {
@@ -97,7 +103,7 @@ func (d *Daemon) recordConfigErrors(st *state.State, now time.Time, notes *[]not
 		*notes = append(*notes, note{"invalid", "ags: invalid config for " + e.key, firstLine(e.message)})
 	}
 	for key := range st.ConfigErrors {
-		if !current[key] {
+		if lp := d.projects[key]; !current[key] && (lp == nil || !lp.deferred) {
 			delete(st.ConfigErrors, key)
 			d.logf("config of %s fixed", key)
 		}

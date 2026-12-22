@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -106,10 +105,10 @@ func (p *Project) Job(name string) *Job {
 }
 
 type Loader struct {
-	Machine   *Machine
-	Overrides map[string][]byte
-	SkipGit   bool
-	snapshot  map[string]*snapshotFile
+	Machine         *Machine
+	Overrides       map[string][]byte
+	SkipIgnoreCheck bool
+	snapshot        map[string]*snapshotFile
 }
 
 type snapshotFile struct {
@@ -153,11 +152,14 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 	local, localIssues := l.parseFile(p.LocalFile, false)
 	issues = append(issues, sharedIssues...)
 	issues = append(issues, localIssues...)
+	if local.Exists {
+		issues = append(issues, l.checkUntracked(p)...)
+	}
 	if len(issues) > 0 {
 		return nil, issues
 	}
 	issues = append(issues, l.resolve(p, shared, local)...)
-	if local.Exists && !l.SkipGit && !gitIgnored(dir, LocalFileName) {
+	if local.Exists && !l.SkipIgnoreCheck && !gitIgnored(dir, LocalFileName) {
 		p.Warnings.add(p.LocalFile, 0, "not ignored by git: add %s to .gitignore", LocalFileName)
 	}
 	if len(issues) > 0 {
@@ -534,19 +536,6 @@ func indentBlock(text string) string {
 		return ""
 	}
 	return "  " + strings.ReplaceAll(text, "\n", "\n  ") + "\n"
-}
-
-func gitIgnored(dir, name string) bool {
-	cmd := exec.Command("git", "-C", dir, "check-ignore", "-q", name)
-	err := cmd.Run()
-	if err == nil {
-		return true
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return false
-	}
-	return true
 }
 
 func contains(list []string, s string) bool {

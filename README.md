@@ -62,7 +62,8 @@ of this repository before I approve them myself.
 
 - **Jobs live with the code.** `.ags.yml` is versioned with the repo,
   so anyone who clones it gets the same jobs. Personal additions and
-  overrides go to an unversioned `.ags.local.yml`.
+  overrides go to an unversioned `.ags.local.yml`, refused if git
+  tracks it.
 - **Command, not provider.** A job never says which agent runs it. The
   machine config defines named commands once; changing how runs start
   never touches a project.

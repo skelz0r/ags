@@ -32,7 +32,7 @@ func (a *App) writeEdits(t *target, edits map[string]config.Edit, order []string
 		}
 	}
 	m, machineIssues := a.loadMachine()
-	p, issues := config.Loader{Machine: m, Overrides: updated, SkipGit: true}.Load(t.project.Name, t.project.Dir)
+	p, issues := config.Loader{Machine: m, Overrides: updated, SkipIgnoreCheck: true}.Load(t.project.Name, t.project.Dir)
 	if issues = append(machineIssues, issues...); len(issues) > 0 {
 		return nil, invalid(map[string]any{"errors": issues}, issues)
 	}
