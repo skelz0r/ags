@@ -378,7 +378,7 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 		if st.Notified["unapproved:"+key] != j.Fingerprint {
 			st.Notified["unapproved:"+key] = j.Fingerprint
 			dec.notify = append(dec.notify, note{"unapproved", "ags: " + key + " needs approval",
-				"its prompt, precheck or command changed: run ags approve " + key})
+				"its prompt, precheck, command or approved files changed: run ags approve " + key})
 		}
 		return dec
 	}

@@ -69,7 +69,8 @@ of this repository before I approve them myself.
   never touches a project.
 - **Nothing runs that you have not read.** A shared job only runs in a
   version you approved. A pull that changes its prompt or precheck
-  stops it until you look at the diff.
+  stops it until you look at the diff. Scripts of the repo it calls are
+  covered when the job lists them in `approve_files`.
 - **Cheap when there is nothing to do.** A precheck, a shell line run
   before the job, skips the agent when there is no new commit, no
   closed issue, nothing to look at. When there is, what it found goes

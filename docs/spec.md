@@ -274,6 +274,7 @@ Fields:
 | `precheck_timeout` | machine `precheck_timeout` | how long the precheck may run before it is killed, at least `1s` (see [Precheck](#precheck)) |
 | `catch_up` | `12h` | how late a missed occurrence may still run, `never` to disable |
 | `enabled` | `true` | |
+| `approve_files` | | shared file only: list of files of the project whose content is approved with the job (see [Approval](#approval-of-shared-jobs)) |
 | `max_handoffs_per_day` | derived | the job's circuit breaker ceiling: hand-offs allowed over 24 h before the daemon stops handing off; outside the approval, like `enabled` |
 
 Unknown keys are errors, and so is a key written twice in the same
@@ -372,6 +373,21 @@ machine without you seeing it.
   `outage_tolerance` and `max_handoffs_per_day` changes need no
   approval, and
   neither does a local override of any field.
+- A script of the repo that the precheck or the agent runs is not part of
+  that text: with `precheck: sh bin/check`, a pull that changes
+  `bin/check` runs it unasked. `approve_files: [bin/check]` adds the
+  content of each file, 64 KiB at most, to the fingerprint and to the
+  diff, the inbox included. ags cannot know what a shell line calls: a
+  file left out, or called by a declared one, is not covered.
+  - The files follow the rule of `prompt_file`: inside the project,
+    symbolic links resolved, regular, named without `..`, else a config
+    error.
+  - They are read again right before the precheck and right before the
+    command: one that changed since the job was loaded (a pull while the
+    run waited, or while an invalid config keeps the last valid version
+    in use, a precheck that updates the checkout) leaves
+    the run `skipped` (`unapproved`).
+  - A job that declares none keeps the approval it had.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
   its occurrences are recorded `skipped` (`unapproved`), folded into
@@ -1141,9 +1157,9 @@ last 24 h:
     text starts a fresh agent session in the project (navette's
     dispatch deliverer), and two `--option`s: « Approuver ce diff
     (<first 12 characters of the fingerprint>) », which approves that
-    version, and « Itérer », whose session changes the prompt, precheck
-    or command from the free text, which brings the item back with the
-    new diff. The description names no fingerprint. A
+    version, and « Itérer », whose session changes the prompt, precheck,
+    command or approved files from the free text, which brings the item
+    back with the new diff. The description names no fingerprint. A
     truncated diff offers « Itérer » only: what was not shown cannot be
     approved from the phone. An item navette refuses with its target
     (a client too old for `--target`, a project on `~` itself or
@@ -1169,7 +1185,8 @@ last 24 h:
     approve the recorded fingerprint (nothing is left for the session
     to do), close the job's circuit
     (with its ceiling doubled for `raise`), or print the brief of an
-    iteration, which edits the shared `.ags.yml` only, never
+    iteration, which edits the shared `.ags.yml` or the files its
+    `approve_files` lists only, never
     `.ags.local.yml`, whose overrides run without approval. A forged
     or outdated label, an item already closed, a job changed since the
     post: nothing runs, the session is told so.
@@ -1181,8 +1198,8 @@ last 24 h:
     through: the item is the report. « Diagnostiquer » (`diagnose`),
     also what a free text does, prints a brief: load `ags-doctor`,
     start from the run the item showed (recorded with the action), fix
-    a job only in the shared `.ags.yml`, where its change comes back as
-    an `unapproved` item, check a fix made outside the job with the
+    a job only in the shared `.ags.yml` or the files its `approve_files`
+    lists, where its change comes back as an `unapproved` item, check a fix made outside the job with the
     rerun label, and ask the user what only they can do.
   - navette withdraws an item's buttons on a click. An action that
     only prints a brief (iterate, diagnose) marks the record so that
@@ -1341,7 +1358,9 @@ What the tool guarantees, and nothing more:
 
 - a repo cannot define the program that runs, only name a command of
   your machine config;
-- a shared job runs only in a version you approved;
+- a shared job runs only in a version you approved: its prompt, precheck,
+  command name, preprompt and the files it declares in `approve_files`,
+  not the other scripts these call;
 - `ags` refuses to add or trigger work from inside a run (`AGS_RUN_ID`
   set): that prevents accidents, not an agent determined to edit the
   YAML or the state;
@@ -1361,7 +1380,8 @@ server. An item holds the project and job names, the status, dates,
 counts, a run id, the short reason (an exit code, a timeout) and, for
 a config error, its first line (file, line and what is wrong, which
 may quote a key of the file). An `unapproved` item adds the diff of
-the job's prompt, precheck and command; a `failed` item the last lines
+the job's prompt, precheck, command, project preprompt and the content
+of its `approve_files`, before you approve them; a `failed` item the last lines
 of the command's stderr (`stderr_tail`); a `precheck_error` item the
 precheck's first line and the end of its output (`precheck_tail`),
 which may hold whatever the precheck printed, a secret included. Never

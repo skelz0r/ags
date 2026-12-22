@@ -1,0 +1,103 @@
+package config
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	approveFilesKey   = "approve_files"
+	approvedFileLimit = 64 * 1024
+)
+
+type ApprovedFile struct {
+	Path string
+	sum  [sha256.Size]byte
+}
+
+func (rf *rawFile) parseApproveFiles(job string, p pair) ([]field, Issues) {
+	var issues Issues
+	if filepath.Base(rf.Path) == LocalFileName {
+		issues.add(rf.Path, p.key.Line, "job %q: %s only goes in %s: the local file needs no approval", job, approveFilesKey, SharedFileName)
+		return nil, issues
+	}
+	if p.value.Kind != yaml.SequenceNode {
+		issues.add(rf.Path, p.key.Line, "job %q: %s: expected a list of files", job, approveFilesKey)
+		return nil, issues
+	}
+	var files []field
+	for _, node := range p.value.Content {
+		if node.Kind != yaml.ScalarNode || node.Value == "" || node.Tag == "!!null" {
+			issues.add(rf.Path, node.Line, "job %q: %s: expected a path", job, approveFilesKey)
+			continue
+		}
+		files = append(files, field{Value: node.Value, Line: node.Line, File: rf.Path})
+	}
+	return files, issues
+}
+
+func (l Loader) approvedFiles(p *Project, shared *rawJob) ([]ApprovedFile, string, Issues) {
+	var issues Issues
+	var files []ApprovedFile
+	var text strings.Builder
+	for _, f := range shared.Files {
+		path := p.path(f.Value)
+		p.Sources = append(p.Sources, path)
+		content, err := readApprovedFile(p.Dir, path)
+		if err == nil && slices.Contains(strings.Split(filepath.ToSlash(f.Value), "/"), "..") {
+			err = errors.New("name it without ..: a shell may resolve it to another file")
+		}
+		if err != nil {
+			issues.add(f.File, f.Line, "job %q: %s %q: %v", shared.Name, approveFilesKey, f.Value, err)
+			continue
+		}
+		sum := sha256.Sum256(content)
+		files = append(files, ApprovedFile{Path: f.Value, sum: sum})
+		fmt.Fprintf(&text, "file %q (sha256 %x):\n%s", f.Value, sum, indentBlock(string(content)))
+	}
+	return files, text.String(), issues
+}
+
+func (p *Project) path(name string) string {
+	if filepath.IsAbs(name) {
+		return name
+	}
+	return filepath.Join(p.Dir, name)
+}
+
+func readApprovedFile(dir, path string) ([]byte, error) {
+	source, err := insideProject(dir, path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(source)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, errors.New("file not found")
+	case err != nil:
+		return nil, err
+	case !info.Mode().IsRegular():
+		return nil, errors.New("not a regular file")
+	case info.Size() > approvedFileLimit:
+		return nil, fmt.Errorf("over %d KiB, too long to review", approvedFileLimit/1024)
+	}
+	return os.ReadFile(source)
+}
+
+func (p *Project) ChangedSinceLoaded(j *Job) (string, bool) {
+	for _, f := range j.ApprovedFiles {
+		content, err := readApprovedFile(p.Dir, p.path(f.Path))
+		if err != nil || sha256.Sum256(content) != f.sum {
+			return f.Path, true
+		}
+	}
+	return "", false
+}

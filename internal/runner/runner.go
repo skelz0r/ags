@@ -78,6 +78,9 @@ func ShellQuote(s string) string {
 
 func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	run, p, j := req.Run, req.Project, req.Job
+	if unapproved(p, j, run) {
+		return rn.finish(run)
+	}
 	rc := rn.Context(run)
 	if err := os.MkdirAll(rc.JobStateDir, 0o700); err != nil {
 		return rn.fail(run, "job state directory: "+err.Error())
@@ -94,6 +97,9 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 			return rn.finish(run)
 		}
 		rc.PrecheckOutput = output
+		if unapproved(p, j, run) {
+			return rn.finish(run)
+		}
 	}
 	if req.Hold {
 		run.Status, run.Reason = state.StatusSkipped, state.ReasonCircuit
@@ -151,6 +157,14 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 		run.ExitCode = result.exitCode
 		return rn.fail(run, describeExit(result.exitCode))
 	}
+}
+
+func unapproved(p *config.Project, j *config.Job, run *state.Run) bool {
+	file, changed := p.ChangedSinceLoaded(j)
+	if changed {
+		run.Status, run.Reason = state.StatusSkipped, fmt.Sprintf("%s: %q changed since it was approved", state.ReasonUnapproved, file)
+	}
+	return changed
 }
 
 func (rn *Runner) precheck(ctx context.Context, p *config.Project, j *config.Job, run *state.Run, rc config.RunContext) (string, bool) {
@@ -364,7 +378,7 @@ func (rn *Runner) settleStagedState(run *state.Run) {
 		os.Remove(staged)
 		return
 	}
-	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() || run.Reason == state.ReasonCircuit {
+	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() || run.Reason == state.ReasonCircuit || strings.HasPrefix(run.Reason, state.ReasonUnapproved) {
 		run.StagedState = state.StagedDiscarded
 		return
 	}

@@ -42,7 +42,7 @@ Read before concluding; every command accepts `--json`.
    `skipped_last`.
    - `missed` with `missed_count`: the machine was asleep or off past
      `catch_up` (12h by default);
-   - `skipped (unapproved)`: the shared prompt, precheck or command
+   - `skipped (unapproved)`: the shared prompt, precheck, command or a declared file
      changed, `ags approve <project>/<job>` shows the diff;
    - `skipped (paused)`: `enabled: false`, usually in `.ags.local.yml`;
    - `skipped (overlap)`: the previous run was still going;
@@ -113,12 +113,13 @@ a failing job or a job health signal gets its brief from `ags action`
 run it names.
 
 - The cause is in the job (a precheck that crashes, a prompt that misleads the agent):
-  fix it in the shared `.ags.yml` only, `ags validate` until it
+  fix it in the shared `.ags.yml` (or the file its `approve_files`
+  lists) only, `ags validate` until it
   passes, then commit as the project's rules say. Never
   `.ags.local.yml`, never `ags approve`: the daemon turns the item into
   an approval of the new version for the user.
 - The cause is outside the job (an access, a network, a script of the
-  project): fix it, then check it with the rerun command the brief
+  project not in `approve_files`): fix it, then check it with the rerun command the brief
   gives; the daemon reposts the item with the result, or closes it,
   then closes this tab: archive nothing, close nothing.
 - Only the user can fix it (a credential, a paid account, a decision):

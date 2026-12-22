@@ -12,7 +12,7 @@ Edit the jobs of a project registered with `ags`. The reference is
 
 - `<project>/.ags.yml`: versioned, shared with everyone who clones the
   repo. Jobs there need the user's approval (`ags approve`) once their
-  prompt, precheck or command name changes.
+  prompt, precheck, command name or a file of `approve_files` changes.
 - `<project>/.ags.local.yml`: gitignored, personal, a config error once
   git tracks it (it runs without approval). Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
@@ -61,6 +61,10 @@ Edit the jobs of a project registered with `ags`. The reference is
      `{precheck.output}`;
    - no need to ask for an `ags report` at the end: ags appends that
      instruction itself, unless the command has `report_within: never`.
+   - in `.ags.yml`, a precheck or a prompt that runs a script of the
+     repo lists it, with every script it calls in turn:
+     `approve_files: [bin/check]`. Without it a pull that changes the
+     script runs without approval;
 6. Add a `precheck` when a cheap shell test avoids empty runs. Exit 0
    runs the job; exit 1 with nothing on stderr skips it, stdout kept as
    the reason; anything else (exit 1 after writing to stderr, another
@@ -210,10 +214,10 @@ the only thing that approves.
   commit that file alone if the project's rules say so, as the
   output says.
 - Iterating (« Itérer » or a free text on an approval item): change
-  the prompt, precheck or command of the job as the text says,
+  the prompt, precheck, command or approved files of the job as the text says,
   following the steps above (`ags validate` until it passes) and the
   project's rules for committing that file, in the shared `.ags.yml`
-  only: an override in `.ags.local.yml` runs without approval, so it
+  or the files its `approve_files` lists only: an override in `.ags.local.yml` runs without approval, so it
   never comes from an inbox order. A text asking for one: say so with
   `navette ask --key <key of the item>` and change nothing.
   Never approve the new version yourself: the daemon posts it on the

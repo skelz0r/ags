@@ -361,10 +361,11 @@ type Filter struct {
 }
 
 func (f Filter) match(r *Run) bool {
+	reason, _, _ := strings.Cut(r.Reason, ": ")
 	switch {
 	case f.Project != "" && r.Project != f.Project,
 		f.Job != "" && r.Job != f.Job,
-		f.Status != "" && r.Status != f.Status && r.Status+" ("+r.Reason+")" != f.Status,
+		f.Status != "" && r.Status != f.Status && r.Status+" ("+r.Reason+")" != f.Status && r.Status+" ("+reason+")" != f.Status,
 		!f.Since.IsZero() && r.LastScheduled().Before(f.Since):
 		return false
 	}
@@ -512,7 +513,7 @@ func (s *Store) PrecheckRan(r *Run) bool {
 	case r.Status == StatusPrecheckError, r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonPrecheck),
 		r.Status == StatusSkipped && r.Reason == ReasonCircuit:
 		return true
-	case r.Status == StatusSucceeded, r.Status == StatusFailed:
+	case r.Status == StatusSucceeded, r.Status == StatusFailed, r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonUnapproved):
 		_, err := os.Stat(filepath.Join(s.RunDir(r), "precheck.log"))
 		return err == nil
 	}

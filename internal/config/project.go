@@ -30,7 +30,7 @@ const (
 
 var jobName = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
-var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "outage_tolerance", "catch_up", "enabled", "max_handoffs_per_day"}
+var jobKeys = []string{"schedule", "prompt", "prompt_file", "command", "precheck", "precheck_timeout", "outage_tolerance", "catch_up", "enabled", "max_handoffs_per_day", approveFilesKey}
 
 type field struct {
 	Value string
@@ -42,6 +42,7 @@ type rawJob struct {
 	Name   string
 	Line   int
 	Fields map[string]field
+	Files  []field
 }
 
 type rawFile struct {
@@ -75,6 +76,7 @@ type Job struct {
 	LocalOverrides  []string
 	Fingerprint     string
 	ApprovalText    string
+	ApprovedFiles   []ApprovedFile
 }
 
 func (j *Job) Key() string { return j.Project + "/" + j.Name }
@@ -239,6 +241,12 @@ func (rf *rawFile) parseJobs(node *yaml.Node) Issues {
 		for _, f := range pairsOf(p.value) {
 			if !contains(jobKeys, f.key.Value) {
 				issues.add(rf.Path, f.key.Line, "job %q: unknown key %q", job.Name, f.key.Value)
+				continue
+			}
+			if f.key.Value == approveFilesKey {
+				files, fileIssues := rf.parseApproveFiles(job.Name, f)
+				job.Files = files
+				issues = append(issues, fileIssues...)
 				continue
 			}
 			if f.value.Kind != yaml.ScalarNode {
@@ -547,13 +555,18 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 	if len(issues) > 0 {
 		return nil, issues
 	}
+	files, contents, fileIssues := l.approvedFiles(p, shared)
+	if len(fileIssues) > 0 {
+		return nil, fileIssues
+	}
+	job.ApprovedFiles = files
 	approvalText, err := l.approvalText(p, shared)
 	if err != nil {
 		f := shared.Fields["prompt_file"]
 		issues.add(f.File, f.Line, "job %q: prompt_file %q: %v", job.Name, f.Value, err)
 		return nil, issues
 	}
-	job.ApprovalText = approvalText
+	job.ApprovalText = approvalText + contents
 	sum := sha256.Sum256([]byte(job.ApprovalText))
 	job.Fingerprint = hex.EncodeToString(sum[:])
 	return job, nil

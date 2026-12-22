@@ -497,7 +497,7 @@ func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 	approve := "`ags approve " + j.Key() + "`"
 	previous, seen := st.Approvals[j.Key()]
 	if seen {
-		b.WriteString("Its prompt, precheck or command changed since you approved it, it does not run meanwhile: " + approve + " shows the diff and approves it.")
+		b.WriteString("Its prompt, precheck, command or approved files changed since you approved it, it does not run meanwhile: " + approve + " shows the diff and approves it.")
 	} else {
 		b.WriteString("Never approved, it does not run meanwhile: " + approve + " shows the diff and approves it.")
 	}
@@ -518,7 +518,7 @@ func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 }
 
 func actionsHelp(j *config.Job, truncated bool) string {
-	iterate := "« " + iterateOption + " » avec un texte libre lance une session dans le projet qui modifie le prompt, le precheck ou la commande du job ; cet item revient alors avec le nouveau diff, sans être archivé entre-temps."
+	iterate := "« " + iterateOption + " » avec un texte libre lance une session dans le projet qui modifie le prompt, le precheck, la commande ou les fichiers approuvés du job ; cet item revient alors avec le nouveau diff, sans être archivé entre-temps."
 	if truncated {
 		return "Depuis l'inbox : le diff est tronqué, il s'approuve devant le Mac. " + iterate
 	}
