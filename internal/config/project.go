@@ -182,6 +182,7 @@ func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
 	if parseIssues != nil {
 		return rf, parseIssues
 	}
+	issues = append(issues, duplicateKeys(path, root)...)
 	scalarField := func(p pair) *field {
 		s, err := scalarString(p.value)
 		if err != nil {

@@ -107,6 +107,7 @@ func LoadMachine(path string) (*Machine, Issues) {
 	if parseIssues != nil {
 		return m, parseIssues
 	}
+	issues = append(issues, duplicateKeys(path, root)...)
 	for _, p := range pairsOf(root) {
 		line := p.key.Line
 		switch p.key.Value {

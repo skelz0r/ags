@@ -135,6 +135,9 @@ gets no `blocked` nor `health` item until it adds them. An agent's
   daemon was installed with) to keep one inbox item per job that has a
   problem, see below.
 
+A key written twice in the same mapping is an error with its line, here
+as in the project files.
+
 `[]` turns notifications off. `precheck_timeout` defaults to 60 s; a
 job's own `precheck_timeout` replaces it. Durations are written `30s`,
 `45m`, `12h` or `2d`.
@@ -272,7 +275,9 @@ Fields:
 | `enabled` | `true` | |
 | `max_handoffs_per_day` | derived | the job's circuit breaker ceiling: hand-offs allowed over 24 h before the daemon stops handing off; outside the approval, like `enabled` |
 
-Unknown keys are errors. The prompt can use `{project.name}`,
+Unknown keys are errors, and so is a key written twice in the same
+mapping (two jobs of the same name, a field repeated in a job), with
+its line and the line of the first one. The prompt can use `{project.name}`,
 `{job.name}`, `{run.id}`, `{run.scheduled_for}`, `{run.late_by}` and
 `{precheck.output}` (see [Precheck](#precheck)); nothing else is
 templated, preprompts included.

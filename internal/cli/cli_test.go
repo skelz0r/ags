@@ -104,6 +104,16 @@ func TestAnIncompleteLocalJobIsAnError(t *testing.T) {
 	}
 }
 
+func TestTwoLocalJobsOfTheSameNameAreAnErrorWithItsLine(t *testing.T) {
+	w := New(t)
+	w.SharedFile("version: 1\n")
+	w.LocalFile("jobs:\n  mine:\n    schedule: \"0 9 * * *\"\n    prompt: One.\n  mine:\n    schedule: \"30 9 * * *\"\n    prompt: Two.\n")
+	v, res := validate(t, w)
+	if res.Exit != 2 || len(v.Errors) != 1 || !strings.Contains(v.Errors[0].Message, `duplicate key "mine"`) || v.Errors[0].Line != 5 || filepath.Base(v.Errors[0].File) != ".ags.local.yml" {
+		t.Fatalf("expected a duplicate key error on .ags.local.yml:5, got %d %+v", res.Exit, v.Errors)
+	}
+}
+
 func TestValidationErrorsNameTheFileAndTheLine(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -116,6 +126,8 @@ func TestValidationErrorsNameTheFileAndTheLine(t *testing.T) {
 		{"unknown top-level key", "version: 1\ntimezon: Europe/Paris\n", 2, `unknown key "timezon"`},
 		{"missing prompt_file", "version: 1\njobs:\n  a:\n    schedule: \"@daily\"\n    prompt_file: .ags/missing.md\n", 5, `prompt_file ".ags/missing.md": file not found`},
 		{"invalid cron", "version: 1\njobs:\n  a:\n    schedule: \"61 * * * *\"\n    prompt: A.\n", 4, "invalid schedule"},
+		{"two jobs of the same name", "version: 1\njobs:\n  a:\n    schedule: \"0 9 * * *\"\n    prompt: A.\n  a:\n    schedule: \"0 10 * * *\"\n    prompt: B.\n", 6, `duplicate key "a", already defined at line 3`},
+		{"field repeated in a job", "version: 1\njobs:\n  a:\n    schedule: \"@daily\"\n    prompt: A.\n    schedule: \"@weekly\"\n", 6, `duplicate key "schedule", already defined at line 4`},
 		{"yaml syntax", "version: 1\njobs:\n  a: [\n", 3, "did not find expected node content"},
 	}
 	for _, c := range cases {
@@ -352,6 +364,16 @@ func TestAnInvalidMachineCommandIsAConfigErrorNotACrash(t *testing.T) {
 	res := w.CLI("add", w.ProjectDir, "--name", "proj", "--approve", "--json")
 	if res.Exit != 2 || res.Error.Code != "invalid_config" || !strings.Contains(res.Error.Message, "argv is required") {
 		t.Fatalf("expected invalid_config naming the machine error, got %d %+v", res.Exit, res.Error)
+	}
+}
+
+func TestACommandDefinedTwiceInTheMachineConfigIsAnErrorWithItsLine(t *testing.T) {
+	w := New(t)
+	w.Write(w.Paths.MachineConfig(), "commands:\n  a:\n    argv: [\"true\"]\n  a:\n    argv: [\"false\"]\n")
+	w.SharedFile("version: 1\njobs:\n  a:\n    schedule: \"@daily\"\n    prompt: A.\n    command: a\n")
+	res := w.CLI("add", w.ProjectDir, "--name", "proj", "--approve", "--json")
+	if res.Exit != 2 || res.Error.Code != "invalid_config" || !strings.Contains(res.Error.Message, `config.yml:4: duplicate key "a"`) {
+		t.Fatalf("expected invalid_config on config.yml:4, got %d %+v", res.Exit, res.Error)
 	}
 }
 

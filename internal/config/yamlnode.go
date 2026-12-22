@@ -48,6 +48,27 @@ func parseDocument(file string, data []byte) (*yaml.Node, Issues) {
 	return root, nil
 }
 
+func duplicateKeys(file string, node *yaml.Node) Issues {
+	var issues Issues
+	if node.Kind == yaml.MappingNode {
+		firstLines := map[string]int{}
+		for _, p := range pairsOf(node) {
+			if p.key.Kind != yaml.ScalarNode {
+				continue
+			}
+			if line, seen := firstLines[p.key.Value]; seen {
+				issues.add(file, p.key.Line, "duplicate key %q, already defined at line %d", p.key.Value, line)
+				continue
+			}
+			firstLines[p.key.Value] = p.key.Line
+		}
+	}
+	for _, child := range node.Content {
+		issues = append(issues, duplicateKeys(file, child)...)
+	}
+	return issues
+}
+
 func pairsOf(node *yaml.Node) []pair {
 	var out []pair
 	for i := 0; i+1 < len(node.Content); i += 2 {
