@@ -13,7 +13,7 @@ type line struct {
 func Lines(before, after string) string {
 	var out strings.Builder
 	for _, l := range compare(before, after) {
-		out.WriteString(l.prefix + l.text + "\n")
+		out.WriteString(l.prefix + Visible(l.text) + "\n")
 	}
 	return out.String()
 }
@@ -47,7 +47,7 @@ func Hunks(before, after string, context int) string {
 		}
 		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", oldLine, oldCount, newLine, newCount)
 		for _, l := range lines[i:end] {
-			out.WriteString(l.prefix + l.text + "\n")
+			out.WriteString(l.prefix + Visible(l.text) + "\n")
 			oldLine, newLine = advance(l, oldLine, newLine)
 		}
 		i = end

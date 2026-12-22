@@ -507,7 +507,7 @@ func (m *model) body() string {
 				head += " (never approved)"
 			}
 			lines = append(lines, titleStyle.Render(head))
-			lines = append(lines, diff.Style(p.Diff, render(okStyle), render(errorStyle))...)
+			lines = append(lines, diff.Style(diff.Wrap(p.Diff, m.width), render(okStyle), render(errorStyle))...)
 		}
 		return m.scrolled(titleStyle.Render("Approve "+m.target)+dimStyle.Render("  y approve all, esc cancel")+"\n", lines)
 	case screenProjects:

@@ -376,6 +376,12 @@ machine without you seeing it.
   whole job the first time: added lines in green, removed ones in red,
   as in the TUI. Colors only on a terminal, without `NO_COLOR`; `--json`
   keeps the diff plain.
+- What is shown to be approved hides nothing, in the CLI (`ags add` and
+  `--json` included), the TUI and the inbox: control characters other
+  than tab and newline, characters that reverse the writing direction,
+  invisible ones and bytes that are not UTF-8 appear as `<U+001B>` or
+  `<0x9B>`, and the TUI wraps long lines (`↪`) instead of cutting them.
+  The fingerprint covers the text as written, not as shown.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.
