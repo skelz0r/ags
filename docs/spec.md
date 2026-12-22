@@ -418,7 +418,10 @@ usage.
   the foreground; `--dry-run` prints the precheck, the rendered prompt
   and the exact argv without running anything, the precheck included.
   A shared job must be approved and not already running. Exits 1 when
-  the run is `failed` or `precheck_error`.
+  the run is `failed` or `precheck_error`. Ctrl-C, SIGTERM or closing
+  the terminal (SIGHUP) stops the command and ends the run `failed`
+  (`interrupted`); under `nohup`, SIGHUP stays ignored and the run
+  goes on.
 - `ags runs [--project p] [--job j] [--status s] [--since 7d]
   [--limit 50]`, `ags show <run>` (a run id or a unique prefix). A
   folded series of skips sorts and matches `--since` by its latest

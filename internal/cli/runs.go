@@ -104,7 +104,7 @@ func (a *App) runJob(args []string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), interruptSignals()...)
 	defer stop()
 	if !a.json {
 		fmt.Fprintf(a.Stderr, "running %s (run %s)\n", t.job.Key(), run.ID)
@@ -118,6 +118,14 @@ func (a *App) runJob(args []string) (result, error) {
 		return result{}, &Error{Code: CodeRunFailed, Message: fmt.Sprintf("run %s %s: %s", run.ID, run.Status, run.Reason), exit: ExitError, data: view}
 	}
 	return result{data: view, text: text}, nil
+}
+
+func interruptSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
 }
 
 func (a *App) logf(format string, args ...any) {
