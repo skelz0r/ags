@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/skelz0r/ags/internal/cli"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/problem"
 )
 
@@ -198,7 +199,7 @@ func (m *model) attentionView() string {
 	out := title + m.table(header, rows, selected)
 	row := m.attentionRow()
 	if ref := row.ref(); ref != "" {
-		out += dimStyle.Render("→ "+ref) + "\n"
+		out += dimStyle.Render("→ "+diff.VisibleLine(ref)) + "\n"
 	}
 	return out
 }

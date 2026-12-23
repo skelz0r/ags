@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/runner"
 	"github.com/skelz0r/ags/internal/state"
 )
@@ -74,8 +75,8 @@ func (a *App) runJob(args []string) (result, error) {
 			d.Precheck = ""
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "precheck: %s\n", orNone(d.Precheck))
-		fmt.Fprintf(&b, "argv: %s\n", quoteArgv(d.Argv))
+		fmt.Fprintf(&b, "precheck: %s\n", diff.Indent(orNone(d.Precheck), "  "))
+		fmt.Fprintf(&b, "argv: %s\n", diff.Indent(quoteArgv(d.Argv), "  "))
 		fmt.Fprintf(&b, "cwd: %s\nstdin: %s\ntimeout: %s\n", d.Cwd, d.Stdin, d.Timeout)
 		if !d.Approved {
 			b.WriteString("approval: not approved, a scheduled run would be skipped (unapproved)\n")
@@ -296,14 +297,14 @@ func (a *App) show(args []string) (result, error) {
 		Stdout:      store.ReadRunFile(r, "stdout"),
 		Stderr:      store.ReadRunFile(r, "stderr"),
 	}
-	return result{data: d, text: RunDetailText(d.RunView, d.Prompt, d.PrecheckLog, d.Stdout, d.Stderr)}, nil
+	return result{data: d, text: RunDetailText(d.RunView, d.Prompt, d.PrecheckLog, d.Stdout, d.Stderr), verbatim: true}, nil
 }
 
 func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "run       %s\njob       %s/%s\nstatus    %s\n", v.ID, v.Project, v.Job, StatusLabel(v.Status, v.Reason))
 	if v.Reason != "" {
-		fmt.Fprintf(&b, "reason    %s\n", v.Reason)
+		fmt.Fprintf(&b, "reason    %s\n", underLabel(v.Reason))
 	}
 	fmt.Fprintf(&b, "trigger   %s\nscheduled %s (late by %s)\n", orDash(v.Trigger), v.ScheduledFor.Local().Format(time.RFC3339), v.LateBy)
 	if v.MissedCount > 0 {
@@ -322,11 +323,11 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 		fmt.Fprintf(&b, "precheck  %s\n", time.Duration(v.PrecheckSeconds*float64(time.Second)).Round(time.Millisecond))
 	}
 	for _, warning := range v.Warnings {
-		fmt.Fprintf(&b, "warning   %s\n", warning)
+		fmt.Fprintf(&b, "warning   %s\n", underLabel(warning))
 	}
 	switch {
 	case len(v.Argv) > 0:
-		fmt.Fprintf(&b, "command   %s: %s\n", v.Command, quoteArgv(v.Argv))
+		fmt.Fprintf(&b, "command   %s: %s\n", v.Command, underLabel(quoteArgv(v.Argv)))
 	case v.Command != "":
 		fmt.Fprintf(&b, "command   %s\n", v.Command)
 	}
@@ -338,20 +339,20 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 	}
 	switch {
 	case v.Report != nil:
-		fmt.Fprintf(&b, "report    %s at %s: %s\n", v.Report.Status, v.Report.At.Local().Format(time.RFC3339), v.Report.Summary)
+		fmt.Fprintf(&b, "report    %s at %s: %s\n", v.Report.Status, v.Report.At.Local().Format(time.RFC3339), underLabel(v.Report.Summary))
 		if v.Report.Ref != "" {
-			fmt.Fprintf(&b, "ref       %s\n", v.Report.Ref)
+			fmt.Fprintf(&b, "ref       %s\n", underLabel(v.Report.Ref))
 		}
 	case v.ReportLabel() == "awaited":
 		b.WriteString("report    awaited: the agent has not run ags report yet\n")
 	}
 	for _, s := range v.Snoozed {
-		fmt.Fprintf(&b, "snoozed   %s until %s", s.Key, s.Until.Local().Format("2006-01-02 15:04"))
+		fmt.Fprintf(&b, "snoozed   %s until %s", underLabel(s.Key), s.Until.Local().Format("2006-01-02 15:04"))
 		if s.Above != nil {
 			fmt.Fprintf(&b, " or %d", *s.Above)
 		}
 		if s.Reason != "" {
-			fmt.Fprintf(&b, ": %s", s.Reason)
+			fmt.Fprintf(&b, ": %s", underLabel(s.Reason))
 		}
 		b.WriteString("\n")
 	}
@@ -361,5 +362,7 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 			fmt.Fprintf(&b, "\n--- %s\n%s", section.name, strings.TrimRight(section.body, "\n")+"\n")
 		}
 	}
-	return b.String()
+	return diff.VisibleText(b.String())
 }
+
+func underLabel(text string) string { return diff.Indent(text, "          ") }

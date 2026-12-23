@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/paths"
 	"github.com/skelz0r/ags/internal/state"
 )
@@ -47,7 +48,7 @@ func (a *App) completion(args []string) (result, error) {
 	if err != nil {
 		return result{}, usageError("completion: unknown shell %q, expected zsh", shell)
 	}
-	return result{data: string(script), text: string(script)}, nil
+	return result{data: string(script), text: string(script), verbatim: true}, nil
 }
 
 type candidate struct {
@@ -59,7 +60,7 @@ func (a *App) complete(words []string) int {
 		words = []string{""}
 	}
 	for _, c := range a.candidates(words[:len(words)-1], words[len(words)-1]) {
-		fmt.Fprintf(a.Stdout, "%s\t%s\n", oneLine(c.value), oneLine(c.description))
+		fmt.Fprintf(a.Stdout, "%s\t%s\n", oneLine(c.value), diff.VisibleLine(c.description))
 	}
 	return ExitOK
 }

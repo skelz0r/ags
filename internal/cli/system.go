@@ -16,6 +16,7 @@ import (
 	"github.com/skelz0r/ags"
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/daemon"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/notify"
 	"github.com/skelz0r/ags/internal/pane"
 	"github.com/skelz0r/ags/internal/paths"
@@ -351,7 +352,7 @@ func (a *App) doctor(args []string) (result, error) {
 			mark = "FAIL"
 			failed++
 		}
-		fmt.Fprintf(&b, "%s %s: %s\n", mark, c.Name, c.Detail)
+		fmt.Fprintf(&b, "%s %s: %s\n", mark, c.Name, diff.Indent(c.Detail, "     "))
 	}
 	if failed > 0 {
 		return result{text: b.String()}, &Error{Code: CodeError, Message: fmt.Sprintf("%d check(s) failed", failed), exit: ExitError, data: checks}

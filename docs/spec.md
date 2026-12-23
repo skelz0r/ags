@@ -605,6 +605,16 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 {"code", "message"}}`. Exit codes: 0 ok, 1 error, 2 invalid config or
 usage.
 
+What ags did not write itself (outputs, reasons, reports, prompts,
+config errors) never drives the terminal: the text output of the
+commands and the TUI show its control and invisible characters the way
+an approval does (`<U+001B>`), the colors of an agent's output
+included, and whether or not the output is a terminal. In `ags show`,
+`ags doctor` and `ags run --dry-run`, the next lines of a field are
+indented under it; `ags feed` and `ags attention` fold it on one line.
+Only ags's own colors remain. `--json` keeps the text as written, and
+so does `ags seen`, whose keys a precheck reads back.
+
 - `ags add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]`,
   `ags remove <project>`, `ags projects`. The refusal of a local file
   returns its text (`local_file`) and a `local_fingerprint`: given back
