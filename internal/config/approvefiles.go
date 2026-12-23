@@ -1,10 +1,12 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,6 +96,69 @@ func readApprovedFile(dir, path string) ([]byte, error) {
 		return nil, errNotFound
 	}
 	return content, err
+}
+
+func (p *Project) CopyApprovedFiles(j *Job, dir string) (string, bool, error) {
+	type approvedCopy struct {
+		target  string
+		content []byte
+		mode    fs.FileMode
+	}
+	copies := make([]approvedCopy, 0, len(j.ApprovedFiles))
+	for _, f := range j.ApprovedFiles {
+		path := p.path(f.Path)
+		content, err := readApprovedFile(p.Dir, path)
+		if err != nil || sha256.Sum256(content) != f.sum {
+			return f.Path, true, nil
+		}
+		name, err := p.nameInProject(f.Path)
+		if err != nil {
+			return "", false, fmt.Errorf("%q: %w", f.Path, err)
+		}
+		mode := fs.FileMode(0o600)
+		if info, err := os.Stat(path); err == nil && info.Mode()&0o111 != 0 {
+			mode = 0o700
+		}
+		copies = append(copies, approvedCopy{filepath.Join(dir, name), content, mode})
+	}
+	for _, c := range copies {
+		if err := os.MkdirAll(filepath.Dir(c.target), 0o700); err != nil {
+			return "", false, err
+		}
+		if written, err := os.ReadFile(c.target); err == nil && !bytes.Equal(written, c.content) {
+			return "", false, fmt.Errorf("%s: another declared file has this name on the disk of the runs", c.target)
+		}
+		if err := os.WriteFile(c.target, c.content, c.mode); err != nil {
+			return "", false, err
+		}
+	}
+	return "", false, nil
+}
+
+func (p *Project) nameInProject(name string) (string, error) {
+	if !filepath.IsAbs(name) {
+		return filepath.Clean(name), nil
+	}
+	root, err := os.Stat(p.Dir)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return "", err
+	}
+	for _, path := range []string{name, real} {
+		top := ""
+		for at := filepath.Dir(path); at != filepath.Dir(at); at = filepath.Dir(at) {
+			if info, err := os.Stat(at); err == nil && os.SameFile(root, info) {
+				top = at
+			}
+		}
+		if top != "" {
+			return filepath.Rel(top, path)
+		}
+	}
+	return "", errOutsideProject
 }
 
 func (p *Project) ChangedSinceLoaded(j *Job) (string, bool) {

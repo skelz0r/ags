@@ -67,7 +67,17 @@ Edit the jobs of a project registered with `ags`. The reference is
    - in `.ags.yml`, a precheck or a prompt that runs a script of the
      repo lists it, with every script it calls in turn:
      `approve_files: [bin/check]`. Without it a pull that changes the
-     script runs without approval;
+     script runs without approval. Call it as
+     `"$AGS_APPROVED_DIR/bin/check"`, the approved copy, with the same
+     interpreter as before (`sh`, `ruby`, none when it is executable),
+     above all
+     when the precheck updates the checkout: `sh bin/check` runs what a
+     pull during the run has just brought. From the copy, a script finds
+     its neighbours by its own path only if they are declared too (the
+     working directory stays the project), so check it does not rely on
+     `$0`, `__dir__` or a relative `require` of an undeclared file. A
+     hand-off agent does not get the variable: keep the plain path in
+     its prompt;
    - limits: 64 KiB for each file (`.ags.yml`, prompts, approved files),
      100 jobs in a file, 32 files in `approve_files`, 1 MiB to approve
      for the project, the preprompt counted for each job;

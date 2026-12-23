@@ -58,7 +58,7 @@ func NewRun(p *config.Project, j *config.Job, trigger string, scheduledFor, deci
 }
 
 func (rn *Runner) Context(run *state.Run) config.RunContext {
-	rc := config.RunContext{ID: run.ID, Trigger: run.Trigger, ScheduledFor: run.ScheduledFor, LateBy: run.LateBy(), JobStateDir: rn.Store.JobStateDir(run), StagedStateDir: rn.Store.StagedStateDir(run)}
+	rc := config.RunContext{ID: run.ID, Trigger: run.Trigger, ScheduledFor: run.ScheduledFor, LateBy: run.LateBy(), JobStateDir: rn.Store.JobStateDir(run), StagedStateDir: rn.Store.StagedStateDir(run), ApprovedDir: rn.Store.ApprovedDir(run)}
 	if rn.Store.Paths.Isolated {
 		home, _ := filepath.Abs(filepath.Dir(rn.Store.Paths.StateDir))
 		rc.AGSHome = ShellQuote(home)
@@ -78,10 +78,14 @@ func ShellQuote(s string) string {
 
 func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	run, p, j := req.Run, req.Project, req.Job
-	if unapproved(p, j, run) {
-		return rn.finish(run)
-	}
 	rc := rn.Context(run)
+	switch file, changed, err := p.CopyApprovedFiles(j, rc.ApprovedDir); {
+	case changed:
+		run.Status, run.Reason = state.StatusSkipped, fmt.Sprintf("%s: %q changed since it was approved", state.ReasonUnapproved, file)
+		return rn.finish(run)
+	case err != nil:
+		return rn.fail(run, "approved files: "+err.Error())
+	}
 	if err := os.MkdirAll(rc.JobStateDir, 0o700); err != nil {
 		return rn.fail(run, "job state directory: "+err.Error())
 	}
@@ -97,9 +101,6 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 			return rn.finish(run)
 		}
 		rc.PrecheckOutput = output
-		if unapproved(p, j, run) {
-			return rn.finish(run)
-		}
 	}
 	if req.Hold {
 		run.Status, run.Reason = state.StatusSkipped, state.ReasonCircuit
@@ -159,16 +160,17 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 	}
 }
 
-func unapproved(p *config.Project, j *config.Job, run *state.Run) bool {
-	file, changed := p.ChangedSinceLoaded(j)
-	if changed {
-		run.Status, run.Reason = state.StatusSkipped, fmt.Sprintf("%s: %q changed since it was approved", state.ReasonUnapproved, file)
-	}
-	return changed
-}
-
 func (rn *Runner) precheck(ctx context.Context, p *config.Project, j *config.Job, run *state.Run, rc config.RunContext) (string, bool) {
 	output, ok := rn.runPrecheck(ctx, p, j, run, rc)
+	if file, changed := p.ChangedSinceLoaded(j); changed {
+		report := fmt.Sprintf("%q changed during the precheck, which may have run it unapproved", file)
+		if ok || run.Status == state.StatusSkipped && strings.HasPrefix(run.Reason, state.ReasonPrecheck) {
+			ok = false
+			run.Status, run.Reason = state.StatusSkipped, state.ReasonUnapproved+": "+report
+		} else {
+			run.Warnings = append(run.Warnings, report)
+		}
+	}
 	if run.Status == state.StatusPrecheckError {
 		rn.notify(state.StatusPrecheckError, run, run.Reason)
 	}

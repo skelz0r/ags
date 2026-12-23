@@ -18,6 +18,7 @@ type RunContext struct {
 	LateBy         time.Duration
 	JobStateDir    string
 	StagedStateDir string
+	ApprovedDir    string
 	LastSuccessAt  time.Time
 	PrecheckOutput string
 	AGSHome        string
@@ -108,6 +109,7 @@ func RunEnv(p *Project, j *Job, rc RunContext) []string {
 		"AGS_TRIGGER=" + rc.Trigger,
 		"AGS_JOB_STATE_DIR=" + rc.JobStateDir,
 		"AGS_STAGED_STATE_DIR=" + rc.StagedStateDir,
+		"AGS_APPROVED_DIR=" + rc.ApprovedDir,
 		"AGS_LAST_SUCCESS_AT=" + formatLastSuccess(rc.LastSuccessAt),
 	}
 }

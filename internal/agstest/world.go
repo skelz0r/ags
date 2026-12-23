@@ -32,6 +32,10 @@ commands:
   agent:
     argv: ["sh", "-c", "cat > /dev/null; echo handed-off"]
     timeout: 10s
+  pull-then-report:
+    argv: ["sh", "-c", "cat > /dev/null; echo echo v2 > bin/report; \"$AGS_APPROVED_DIR/bin/report\""]
+    timeout: 10s
+    report_within: never
   waiting-agent:
     argv: ["sh", "-c", "cat > /dev/null; while [ ! -e \"$AGS_JOB_STATE_DIR/go\" ]; do sleep 0.05; done"]
     timeout: 10s
@@ -300,6 +304,7 @@ type Run struct {
 	SkippedCount int        `json:"skipped_count"`
 	SkippedLast  *time.Time `json:"skipped_last"`
 	ExitCode     *int       `json:"exit_code"`
+	Warnings     []string   `json:"warnings"`
 }
 
 func (w *World) Runs(filters ...string) []Run {

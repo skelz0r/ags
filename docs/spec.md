@@ -161,8 +161,9 @@ Command fields:
 
 Every command also gets `AGS_PROJECT`, `AGS_PROJECT_PATH`, `AGS_JOB`,
 `AGS_RUN_ID`, `AGS_SCHEDULED_FOR`, `AGS_TRIGGER` (`schedule`,
-`catch_up`, `manual`), `AGS_JOB_STATE_DIR`, `AGS_STAGED_STATE_DIR` and
-`AGS_LAST_SUCCESS_AT` in its environment, manual runs included.
+`catch_up`, `manual`), `AGS_JOB_STATE_DIR`, `AGS_STAGED_STATE_DIR`,
+`AGS_APPROVED_DIR` and `AGS_LAST_SUCCESS_AT` in its environment, manual
+runs included.
 
 Prechecks and commands run under a UTF-8 locale: when the first of
 `LC_ALL`, `LC_CTYPE` and `LANG` set in their environment (the
@@ -205,6 +206,12 @@ hand-off command exits 0 once handed off, and holding the state until
 the report would hand the same items to a second agent while the first
 still works on them, the next run may already have promoted on top,
 and the report opens its own item with the agent's summary.
+
+`AGS_APPROVED_DIR` is `approved/` in the run directory: the files the
+job lists in `approve_files`, as approved, under their path in the
+project (see [Approval](#approval-of-shared-jobs)). It does not exist
+when the job lists none.
+
 `AGS_LAST_SUCCESS_AT` is when the last `succeeded` run of the job
 started, RFC 3339 in UTC (`2026-10-19T07:30:10Z`), empty before the
 first one: `git log --since="$AGS_LAST_SUCCESS_AT"` covers the time
@@ -406,11 +413,32 @@ machine without you seeing it.
   - The files follow the rule of `prompt_file`: inside the project,
     symbolic links resolved, regular, named without `..`, else a config
     error.
-  - They are read again right before the precheck and right before the
-    command: one that changed since the job was loaded (a pull while the
+  - They are read again right before the precheck and once it ended: one
+    that changed since the job was loaded (a pull while the
     run waited, or while an invalid config keeps the last valid version
     in use, a precheck that updates the checkout) leaves
-    the run `skipped` (`unapproved`).
+    the run `skipped` (`unapproved`), also when the precheck had found
+    nothing to do.
+  - Before the precheck, ags writes the content it has just compared to
+    `AGS_APPROVED_DIR`, readable by you only, executable when the file
+    is. A job that calls `sh "$AGS_APPROVED_DIR/bin/check"` (or runs
+    the copy directly, when it is executable) runs what
+    was approved whatever the checkout becomes during the run. One that
+    calls `sh bin/check` runs what the checkout holds at that moment,
+    which a pull during the precheck or the command may have changed.
+  - The copy is each job's choice, since a script may depend on where
+    it is: the working directory stays the project, but a script that
+    looks for its neighbours from its own path finds the declared files
+    only. A hand-off agent, in another session, does not have the
+    variable. Nothing protects the copy from the run itself.
+  - A file that changed during the precheck may have been run by it
+    from the checkout before that second look: the reason says so,
+    naming the first such file. A precheck that ended in an error, an
+    outage or an interruption keeps that outcome, and the run gets the
+    same sentence in its `warnings`.
+  - That second look sees the checkout as the precheck left it: a file
+    changed then put back, or a daemon that died meanwhile, leaves no
+    trace. Only the copy is a guarantee, the report is a help.
   - A job that declares none keeps the approval it had.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
@@ -1054,7 +1082,8 @@ last 24 h:
   time), when the command started (`command_started_at`), whether the
   precheck exited 0 with something on stdout (`precheck_found`), how
   long the precheck took (`precheck_seconds`), the lines it wrote to
-  `AGS_PRECHECK_WARNINGS` (`warnings`), what
+  `AGS_PRECHECK_WARNINGS` and, after an error, an outage or an
+  interruption, a declared file that changed meanwhile (`warnings`), what
   became of its staged state (`staged_state`), for a failed run the
   last 12 non-blank lines of its stderr, control characters removed
   and each line cut at 200 characters (`stderr_tail`, read before the
@@ -1066,8 +1095,10 @@ last 24 h:
   64 KiB). A `precheck_error` is never folded. A hand-off command can
   print an id on stdout to link the run to whatever it handed off to.
 - One directory per run under `runs/<project>/<job>/<run id>/`, also
-  for `skipped` and `missed` entries (only `run.json` then)
-  (`run.json`, `prompt.md`, `stdout`, `stderr`, `precheck.log`) and an
+  for `skipped` and `missed` entries (only `run.json` then, with
+  `precheck.log` and `approved/` when a precheck ran)
+  (`run.json`, `prompt.md`, `stdout`, `stderr`, `precheck.log`,
+  `approved/`) and an
   append-only `history.jsonl` at the state root: one line per entry
   once it ends, and for a folded series one more with its final count
   when the next entry of the job ends it (at once when a precheck
@@ -1430,7 +1461,9 @@ What the tool guarantees, and nothing more:
   your machine config;
 - a shared job runs only in a version you approved: its prompt, precheck,
   command name, preprompt and the files it declares in `approve_files`,
-  not the other scripts these call;
+  not the other scripts these call. A declared file is compared before
+  the run, and stays the approved one during it only when called from
+  `AGS_APPROVED_DIR`;
 - `ags` refuses to add or trigger work from inside a run (`AGS_RUN_ID`
   set): that prevents accidents, not an agent determined to edit the
   YAML or the state;

@@ -85,6 +85,88 @@ func TestAPrecheckThatChangesADeclaredScriptStopsTheCommand(t *testing.T) {
 	}
 }
 
+func TestAPrecheckThatChangesADeclaredScriptIsReportedHoweverItEnds(t *testing.T) {
+	for name, c := range map[string]struct{ exit, status, field string }{
+		"it lets the job run":       {"0", "skipped (unapproved)", "reason"},
+		"it finds nothing to do":    {"1", "skipped (unapproved)", "reason"},
+		"it fails":                  {"3", "precheck_error (precheck exit 3)", "warnings"},
+		"its source is unavailable": {"75", "skipped (unavailable)", "warnings"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.Write("bin/check", "echo v1\n")
+			w.SharedFile(checkJob("* * * * *", "Check.", "\"touch $AGS_STAGED_STATE_DIR/seen; echo echo v2 > bin/check; sh bin/check; exit "+c.exit+"\"") + "    approve_files: [bin/check]\n")
+			w.Register()
+			w.CLI("run", "proj/check")
+			if got := Statuses(w.Runs()); strings.Join(got, ",") != c.status {
+				t.Fatalf("expected %s, got %v", c.status, got)
+			}
+			run := w.Runs()[0]
+			said := map[string]string{"reason": run.Reason, "warnings": strings.Join(run.Warnings, "\n")}[c.field]
+			if !strings.Contains(said, "changed during the precheck, which may have run it unapproved") {
+				t.Fatalf("expected the %s to say the new script may have run, got %+v", c.field, run)
+			}
+			if present(filepath.Join(w.Paths.JobsDir(), "proj", "check", "seen")) {
+				t.Fatal("expected what an unapproved script staged not to be promoted")
+			}
+		})
+	}
+}
+
+func TestAPrecheckThatUpdatesTheCheckoutCanStillRunTheApprovedScripts(t *testing.T) {
+	w := New(t)
+	w.Write("bin/check", "sh \"$AGS_APPROVED_DIR/lib/feed\"\n")
+	w.Write("lib/feed", "echo approved > \"$AGS_JOB_STATE_DIR/ran\"\n")
+	w.SharedFile(checkJob("* * * * *", "Check.", "'echo \"echo pulled > ran\" | tee bin/check > lib/feed; sh \"$AGS_APPROVED_DIR/bin/check\"'") + "    approve_files: [bin/check, " + filepath.Join(w.ProjectDir, "lib/feed") + "]\n")
+	w.Register()
+	w.CLI("run", "proj/check")
+	ran, _ := os.ReadFile(filepath.Join(w.Paths.JobsDir(), "proj", "check", "ran"))
+	if string(ran) != "approved\n" || present(filepath.Join(w.ProjectDir, "ran")) {
+		t.Fatalf("expected only the approved scripts run, got %q, runs %v", ran, Statuses(w.Runs()))
+	}
+	if got := Statuses(w.Runs()); strings.Join(got, ",") != "skipped (unapproved)" {
+		t.Fatalf("expected the command to wait for the approval, got %v", got)
+	}
+}
+
+func TestAnApprovedScriptNamedThroughALinkIsCopiedUnderItsNameInTheProject(t *testing.T) {
+	for name, c := range map[string]struct{ link, target, declared, copied string }{
+		"a link to the project, inside it": {"proj/current", ".", "proj/current/bin/check", "current/bin/check"},
+		"a link to a directory, outside":   {"scripts", "proj/bin", "scripts/check", "bin/check"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.Write("bin/check", "echo v1\n")
+			parent := filepath.Dir(w.ProjectDir)
+			if err := os.Symlink(strings.Replace(c.target, "proj", w.ProjectDir, 1), filepath.Join(parent, c.link)); err != nil {
+				t.Fatal(err)
+			}
+			w.SharedFile(checkJob("* * * * *", "Check.", "sh \"$AGS_APPROVED_DIR/"+c.copied+"\"") + "    approve_files: [" + filepath.Join(parent, c.declared) + "]\n")
+			w.Register()
+			w.CLI("run", "proj/check")
+			if got := Statuses(w.Runs()); strings.Join(got, ",") != "succeeded" {
+				t.Fatalf("expected the copy found at %s, got %v", c.copied, got)
+			}
+		})
+	}
+}
+
+func TestACommandCanRunTheApprovedScriptWhateverTheCheckoutBecomes(t *testing.T) {
+	w := New(t)
+	w.Write("bin/report", "#!/bin/sh\necho v1\n")
+	if err := os.Chmod(filepath.Join(w.ProjectDir, "bin/report"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.SharedFile(checkJob("* * * * *", "Report.", "\"true\"") + "    command: pull-then-report\n    approve_files: [bin/report]\n")
+	w.Register()
+	w.CLI("run", "proj/check")
+	run := w.Runs()[0]
+	stdout, _ := os.ReadFile(filepath.Join(w.Paths.StateDir, "runs", "proj", "check", run.ID, "stdout"))
+	if string(stdout) != "v1\n" {
+		t.Fatalf("expected the approved script run, got %q and %v", stdout, Statuses(w.Runs()))
+	}
+}
+
 func TestEvenATrailingNewlineOfADeclaredScriptNeedsApproval(t *testing.T) {
 	w := New(t)
 	w.Write("bin/check", "true\n")
