@@ -121,13 +121,13 @@ type snapshotFile struct {
 
 func (l Loader) read(path string) ([]byte, bool, error) {
 	if data, ok := l.Overrides[path]; ok {
-		return data, true, nil
+		return data, true, withinLimit(data, fileLimit)
 	}
 	if f, ok := l.snapshot[path]; ok {
 		return f.data, f.exists, f.err
 	}
 	f := &snapshotFile{}
-	f.data, f.err = os.ReadFile(path)
+	f.data, f.err = readRegular(path, fileLimit)
 	f.exists = f.err == nil
 	if errors.Is(f.err, fs.ErrNotExist) {
 		f.data, f.err = nil, nil
@@ -175,6 +175,7 @@ func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
 	var issues Issues
 	data, exists, err := l.read(path)
 	if err != nil {
+		rf.Exists = true
 		issues.add(path, 0, "%v", err)
 		return rf, issues
 	}
@@ -361,6 +362,8 @@ func (l Loader) preprompt(p *Project, rf *rawFile) (string, error) {
 	return text, nil
 }
 
+var errNotFound = errors.New("file not found")
+
 var errOutsideProject = errors.New("outside the project: a shared file only names files of its project, symbolic links resolved")
 
 func (l Loader) readPromptFile(p *Project, f field) (string, string, error) {
@@ -380,7 +383,7 @@ func (l Loader) readPromptFile(p *Project, f field) (string, string, error) {
 		return "", path, err
 	}
 	if !exists {
-		return "", path, fmt.Errorf("file not found")
+		return "", path, errNotFound
 	}
 	return string(data), path, nil
 }
@@ -393,7 +396,7 @@ func insideProject(dir, path string) (string, error) {
 	real, err := filepath.EvalSymlinks(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && (within(dir, path) || within(realDir, path)):
-		return path, nil
+		return "", errNotFound
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return "", err
 	case err != nil, !holds(realDir, real):
@@ -576,7 +579,7 @@ func (l Loader) approvalText(p *Project, shared *rawJob) (string, error) {
 	prompt := shared.Fields["prompt"].Value
 	if f, ok := shared.Fields["prompt_file"]; ok {
 		text, path, err := l.readPromptFile(p, f)
-		if errors.Is(err, errOutsideProject) {
+		if err != nil && !errors.Is(err, errNotFound) {
 			return "", err
 		}
 		p.Sources = append(p.Sources, path)

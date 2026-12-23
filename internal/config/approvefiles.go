@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,8 +13,8 @@ import (
 )
 
 const (
-	approveFilesKey   = "approve_files"
-	approvedFileLimit = 64 * 1024
+	approveFilesKey  = "approve_files"
+	maxApprovedFiles = 32
 )
 
 type ApprovedFile struct {
@@ -78,18 +77,11 @@ func readApprovedFile(dir, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(source)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, errors.New("file not found")
-	case err != nil:
-		return nil, err
-	case !info.Mode().IsRegular():
-		return nil, errors.New("not a regular file")
-	case info.Size() > approvedFileLimit:
-		return nil, fmt.Errorf("over %d KiB, too long to review", approvedFileLimit/1024)
+	content, err := readRegular(source, fileLimit)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNotFound
 	}
-	return os.ReadFile(source)
+	return content, err
 }
 
 func (p *Project) ChangedSinceLoaded(j *Job) (string, bool) {
