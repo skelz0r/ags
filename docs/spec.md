@@ -266,7 +266,7 @@ Fields:
 | `timezone` | machine timezone | IANA name, for every job of the file |
 | `preprompt` / `preprompt_file` | | text put before every job's prompt of the project, the file under the same rule as `prompt_file` |
 | `jobs.<name>` | | `[a-z0-9-]{1,40}` |
-| `schedule` | required | 5-field cron or `@hourly`, `@daily`, `@weekly`, `@monthly` (`@yearly` and `@midnight` too; no `@every`) |
+| `schedule` | required | 5-field cron or `@hourly`, `@daily`, `@weekly`, `@monthly` (`@yearly` and `@midnight` too; no `@every`); a field made only of commas is an error |
 | `prompt` / `prompt_file` | one required | inline text, or a path relative to the project; in this file, one that leaves the project, symbolic links resolved, is an error: its content is shown, and sent to the inbox, before any approval |
 | `command` | `default_command` | name of a command of the machine config |
 | `precheck` | | shell command run in the project before the job |

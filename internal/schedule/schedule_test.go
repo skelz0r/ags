@@ -33,3 +33,14 @@ func TestPastTheScanCapThePreviousOccurrenceIsTheRealOne(t *testing.T) {
 		t.Fatalf("expected Monday 00:00 after Friday 23:59, got %s after %s", due.Latest, due.BeforeLatest)
 	}
 }
+
+func TestAFieldWithoutAnyValueIsRefused(t *testing.T) {
+	for _, expr := range []string{", * * * *", "* , * * *", "* * ,, * *", "* * * , *", "* * * * ,"} {
+		if _, err := schedule.Parse(expr, time.UTC); err == nil {
+			t.Fatalf("expected %q refused", expr)
+		}
+	}
+	if _, err := schedule.Parse("0,30 9 * * 1,3", time.UTC); err != nil {
+		t.Fatalf("expected a list of values accepted, got %v", err)
+	}
+}
