@@ -54,6 +54,10 @@ Read before concluding; every command accepts `--json`.
      The diff shows the checkout as it is now, not always what ran:
      read the git log of the file around the run too;
    - `skipped (paused)`: `enabled: false`, usually in `.ags.local.yml`;
+   - `skipped (unknown command)`: the machine config no longer defines
+     the job's command: put it back, or name another in the job;
+   - `skipped (withdrawn)`: the project was removed or the job deleted
+     while the run waited for its slot or its precheck;
    - `skipped (overlap)`: the previous run was still going;
    - `skipped (precheck)`: the precheck exited 1 with nothing on
      stderr, its output is the reason. A series far longer than usual,

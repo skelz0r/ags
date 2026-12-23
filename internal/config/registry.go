@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -78,6 +79,26 @@ func (r *Registry) Save(path string) error {
 		return err
 	}
 	return WriteFileAtomic(path, data, 0o644)
+}
+
+func UpdateRegistry(path, lockPath string, change func(*Registry) error) error {
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	r, err := LoadRegistry(path)
+	if err != nil {
+		return err
+	}
+	if err := change(r); err != nil {
+		return err
+	}
+	return r.Save(path)
 }
 
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {

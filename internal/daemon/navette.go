@@ -770,6 +770,8 @@ func (d *Daemon) resolution(st *state.State, key string, prev state.NavetteItem,
 		return "No longer configured in ags."
 	case !j.Enabled:
 		return "Job paused."
+	case d.machine.Commands[j.CommandName] == nil:
+		return "Its command is no longer defined in the machine config."
 	}
 	switch event {
 	case eventUnapproved:

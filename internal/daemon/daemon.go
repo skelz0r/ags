@@ -1,11 +1,13 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -29,6 +31,8 @@ const (
 	machineKey    = "@machine"
 	registryKey   = "@registry"
 	notedJobs     = 5
+
+	projectRemoved = state.ReasonWithdrawn + ": project removed"
 )
 
 var ErrAlreadyRunning = errors.New("another ags daemon is running")
@@ -52,12 +56,18 @@ type loadedProject struct {
 	deferred  bool
 }
 
+type service struct {
+	path    string
+	project *config.Project
+}
+
 type Daemon struct {
 	opts          Options
 	store         *state.Store
 	machine       *config.Machine
 	machineSig    string
 	projects      map[string]*loadedProject
+	service       map[string]service
 	holdUntil     time.Time
 	machineError  string
 	pendingErrors []loadError
@@ -178,7 +188,7 @@ func (d *Daemon) Wait() {
 }
 
 type decision struct {
-	machine *config.Machine
+	path    string
 	project *config.Project
 	job     *config.Job
 	records []*state.Run
@@ -317,7 +327,7 @@ func (d *Daemon) decide(st *state.State, now time.Time) []*decision {
 			known[job.Key()] = true
 			delete(st.AbsentSince, job.Key())
 			if dec := d.decideJob(st, lp.project, job, now); dec != nil {
-				dec.machine = lp.machine
+				dec.path = lp.entry.Path
 				out = append(out, dec)
 			}
 		}
@@ -419,6 +429,11 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 	if late > OnTime {
 		trigger = state.TriggerCatchUp
 	}
+	if d.machine.Commands[j.CommandName] == nil {
+		r := record(state.StatusSkipped, unknownCommand(j), due.Latest)
+		r.Trigger = trigger
+		return dec
+	}
 	if !st.Approved(j) {
 		r := record(state.StatusSkipped, state.ReasonUnapproved, due.Latest)
 		r.Trigger = trigger
@@ -510,7 +525,7 @@ func (d *Daemon) release(decisions []*decision, cause error) {
 
 func (d *Daemon) start(dec *decision) {
 	run := dec.start
-	rn := &runner.Runner{Store: d.store, Machine: dec.machine, Notifier: d.opts.Notifier, Now: d.opts.Now}
+	rn := &runner.Runner{Store: d.store, Machine: d.machine, Notifier: d.opts.Notifier, Now: d.opts.Now}
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -529,11 +544,54 @@ func (d *Daemon) start(dec *decision) {
 		}
 		defer func() { <-d.sem }()
 		d.logf("%s", run.StartedLog())
-		result := rn.Execute(d.ctx, runner.Request{Project: dec.project, Job: dec.job, Run: run, Hold: dec.hold})
+		result := rn.Execute(d.ctx, runner.Request{Project: dec.project, Job: dec.job, Run: run, Hold: dec.hold, Refresh: func() runner.Standing { return d.standing(dec) }})
 		if result == run {
 			d.logf("%s", run.EndedLog())
 		}
 	}()
+}
+
+func (d *Daemon) standing(dec *decision) runner.Standing {
+	d.mu.Lock()
+	service, machine := d.service[dec.project.Name], d.machine
+	d.mu.Unlock()
+	if refusal := withdrawn(service.project, dec.job.Name); service.path != dec.path || refusal != "" {
+		return runner.Standing{Refusal: cmp.Or(refusal, projectRemoved)}
+	}
+	if reg, err := config.LoadRegistry(d.opts.Paths.Registry()); err == nil {
+		if !slices.Contains(reg.Projects, config.Entry{Name: dec.project.Name, Path: dec.path}) {
+			return runner.Standing{Refusal: projectRemoved}
+		}
+	}
+	if m, issues := config.LoadMachine(d.opts.Paths.MachineConfig()); len(issues) == 0 {
+		machine = m
+	}
+	project := config.Loader{Machine: machine}.Restrict(dec.project)
+	if refusal := withdrawn(project, dec.job.Name); refusal != "" {
+		return runner.Standing{Refusal: refusal}
+	}
+	job := project.Job(dec.job.Name)
+	if machine.Commands[job.CommandName] == nil {
+		return runner.Standing{Refusal: unknownCommand(job)}
+	}
+	return runner.Standing{Machine: machine, Project: project, Job: job}
+}
+
+func withdrawn(p *config.Project, name string) string {
+	if p == nil {
+		return projectRemoved
+	}
+	switch job := p.Job(name); {
+	case job == nil:
+		return state.ReasonWithdrawn + ": job removed"
+	case !job.Enabled:
+		return state.ReasonPaused
+	}
+	return ""
+}
+
+func unknownCommand(j *config.Job) string {
+	return fmt.Sprintf("%s: %q", state.ReasonNoCommand, j.CommandName)
 }
 
 func (d *Daemon) projectNames() []string {

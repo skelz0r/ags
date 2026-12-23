@@ -56,6 +56,7 @@ func (p Paths) MachineConfig() string { return filepath.Join(p.ConfigDir, "confi
 func (p Paths) Registry() string      { return filepath.Join(p.ConfigDir, "projects.yml") }
 func (p Paths) StateFile() string     { return filepath.Join(p.StateDir, "state.json") }
 func (p Paths) StateLock() string     { return filepath.Join(p.StateDir, "state.lock") }
+func (p Paths) RegistryLock() string  { return filepath.Join(p.StateDir, "registry.lock") }
 func (p Paths) HaltedFile() string    { return filepath.Join(p.StateDir, "halted") }
 func (p Paths) RunsDir() string       { return filepath.Join(p.StateDir, "runs") }
 func (p Paths) JobsDir() string       { return filepath.Join(p.StateDir, "jobs") }

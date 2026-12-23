@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -61,22 +62,25 @@ func (a *App) add(args []string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	if existing := reg.Find(*name); existing != nil {
-		return result{}, failure(CodeError, "a project named %q is already registered at %s: pass --name", *name, existing.Path)
-	}
-	if existing := reg.FindPath(dir); existing != nil {
-		return result{}, failure(CodeError, "%s is already registered as %q", dir, existing.Name)
+	if err := unregistered(reg, *name, dir); err != nil {
+		return result{}, err
 	}
 	m, machineIssues := a.loadMachine()
 	p, issues := config.Loader{Machine: m}.Load(*name, dir)
 	if all := append(machineIssues, issues...); len(all) > 0 {
 		return result{}, invalid(map[string]any{"errors": all}, all)
 	}
-	reg.Add(config.Entry{Name: *name, Path: dir})
-	if err := reg.Save(a.paths.Registry()); err != nil {
+	store, err := a.store()
+	if err != nil {
 		return result{}, err
 	}
-	store, err := a.store()
+	err = config.UpdateRegistry(a.paths.Registry(), a.paths.RegistryLock(), func(reg *config.Registry) error {
+		if err := unregistered(reg, *name, dir); err != nil {
+			return err
+		}
+		reg.Add(config.Entry{Name: *name, Path: dir})
+		return nil
+	})
 	if err != nil {
 		return result{}, err
 	}
@@ -123,6 +127,16 @@ func (a *App) add(args []string) (result, error) {
 	return result{data: map[string]any{"project": view, "approved": approved}, text: text.String()}, nil
 }
 
+func unregistered(reg *config.Registry, name, dir string) error {
+	if existing := reg.Find(name); existing != nil {
+		return failure(CodeError, "a project named %q is already registered at %s: pass --name", name, existing.Path)
+	}
+	if existing := reg.FindPath(dir); existing != nil {
+		return failure(CodeError, "%s is already registered as %q", dir, existing.Name)
+	}
+	return nil
+}
+
 func approveJobs(store *state.Store, jobs []*config.Job, now time.Time) error {
 	return store.Update(func(st *state.State) error {
 		for _, j := range jobs {
@@ -137,24 +151,48 @@ func (a *App) remove(args []string) (result, error) {
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
-	reg, err := a.registry()
-	if err != nil {
-		return result{}, err
-	}
 	name := f.positional[0]
-	if !reg.Remove(name) {
-		return result{}, failure(CodeNotFound, "project %q is not registered", name)
-	}
 	if err := a.readableState(); err != nil {
 		return result{}, err
 	}
-	if err := reg.Save(a.paths.Registry()); err != nil {
+	err := config.UpdateRegistry(a.paths.Registry(), a.paths.RegistryLock(), func(reg *config.Registry) error {
+		if !reg.Remove(name) {
+			return failure(CodeNotFound, "project %q is not registered", name)
+		}
+		return nil
+	})
+	if err != nil {
 		return result{}, err
 	}
 	if err := a.forgetCursors(func(key string) bool { return strings.HasPrefix(key, name+"/") }); err != nil {
 		return result{}, err
 	}
-	return result{data: map[string]any{"removed": name}, text: "removed " + name + ", its history is kept"}, nil
+	running, err := a.runningIn(name)
+	if err != nil {
+		return result{}, err
+	}
+	text := "removed " + name + ", its history is kept"
+	for _, r := range running {
+		text += fmt.Sprintf("\nrun %s of %s is in progress: a command already started goes on to its end", r.ID, r.Key())
+	}
+	return result{data: map[string]any{"removed": name, "running": runIDs(running)}, text: text}, nil
+}
+
+func (a *App) runningIn(project string) ([]*state.Run, error) {
+	store, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	runs, err := store.ListRuns(state.Filter{Project: project, Status: state.StatusRunning})
+	return slices.DeleteFunc(runs, func(r *state.Run) bool { return !r.OwnerAlive() }), err
+}
+
+func runIDs(runs []*state.Run) []string {
+	ids := []string{}
+	for _, r := range runs {
+		ids = append(ids, r.ID)
+	}
+	return ids
 }
 
 func (a *App) readableState() error {

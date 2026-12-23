@@ -39,6 +39,14 @@ type Request struct {
 	Run          *state.Run
 	SkipPrecheck bool
 	Hold         bool
+	Refresh      func() Standing
+}
+
+type Standing struct {
+	Machine *config.Machine
+	Project *config.Project
+	Job     *config.Job
+	Refusal string
 }
 
 func NewRun(p *config.Project, j *config.Job, trigger string, scheduledFor, decidedAt time.Time) *state.Run {
@@ -77,7 +85,11 @@ func ShellQuote(s string) string {
 }
 
 func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
-	run, p, j := req.Run, req.Project, req.Job
+	run := req.Run
+	if !rn.stillStands(&req) {
+		return rn.finish(run)
+	}
+	p, j := req.Project, req.Job
 	rc := rn.Context(run)
 	switch file, changed, err := p.CopyApprovedFiles(j, rc.ApprovedDir); {
 	case changed:
@@ -101,6 +113,10 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 			return rn.finish(run)
 		}
 		rc.PrecheckOutput = output
+		if !rn.stillStands(&req) {
+			return rn.finish(run)
+		}
+		p, j = req.Project, req.Job
 	}
 	if req.Hold {
 		run.Status, run.Reason = state.StatusSkipped, state.ReasonCircuit
@@ -158,6 +174,20 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 		run.ExitCode = result.exitCode
 		return rn.fail(run, describeExit(result.exitCode))
 	}
+}
+
+func (rn *Runner) stillStands(req *Request) bool {
+	if req.Refresh == nil {
+		return true
+	}
+	now := req.Refresh()
+	if now.Refusal != "" {
+		req.Run.Status, req.Run.Reason = state.StatusSkipped, now.Refusal
+		return false
+	}
+	rn.Machine, req.Project, req.Job = now.Machine, now.Project, now.Job
+	req.Run.Command = now.Job.CommandName
+	return true
 }
 
 func (rn *Runner) precheck(ctx context.Context, p *config.Project, j *config.Job, run *state.Run, rc config.RunContext) (string, bool) {
@@ -380,7 +410,7 @@ func (rn *Runner) settleStagedState(run *state.Run) {
 		os.Remove(staged)
 		return
 	}
-	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() || run.Reason == state.ReasonCircuit || strings.HasPrefix(run.Reason, state.ReasonUnapproved) {
+	if run.Status != state.StatusSucceeded && run.Status != state.StatusSkipped || run.Unavailable() || run.Reason == state.ReasonCircuit || run.StoppedByOwner() {
 		run.StagedState = state.StagedDiscarded
 		return
 	}

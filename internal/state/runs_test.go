@@ -179,3 +179,20 @@ func TestARunSavedFromAnOlderSnapshotKeepsTheLatestReport(t *testing.T) {
 		t.Fatalf("expected the last history line to carry the latest report, got %+v", last.Report)
 	}
 }
+
+func TestARunStoppedAfterItsPrecheckIsNotFoldedIntoOccurrencesSkippedOutright(t *testing.T) {
+	store := openStore(t)
+	saveEntry(t, store, time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC), state.StatusSkipped, state.ReasonPaused)
+	at := time.Date(2026, 10, 19, 10, 5, 0, 0, time.UTC)
+	stopped := &state.Run{ID: state.NewRunID(at), Project: "proj", Job: "watch", Trigger: state.TriggerSchedule, Status: state.StatusSkipped, Reason: state.ReasonPaused, ScheduledFor: at, PrecheckSeconds: 2}
+	if err := store.WriteRunFile(stopped, "precheck.log", []byte("found\n")); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := store.Record(stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.ID != stopped.ID || !store.PrecheckRan(entry) {
+		t.Fatalf("expected an entry of its own that still shows its precheck ran, got %+v", entry)
+	}
+}
