@@ -536,9 +536,11 @@ func TestAPrecheckLeavingABackgroundChildOnStdoutIsDecidedByItsOwnExitCode(t *te
 
 func TestACommandLeavingABackgroundChildOnItsStdinSucceedsOnExitZero(t *testing.T) {
 	w := New(t)
-	w.Write(w.Paths.MachineConfig(), strings.Replace(MachineConfig, "commands:\n", "commands:\n  detaching:\n    argv: [\"sh\", \"-c\", \"exec 3<&0; sleep 20 & exit 0\"]\n    timeout: 3s\n", 1))
-	w.Write("long.md", strings.Repeat("Audit every file.\n", 20000))
-	w.SharedFile(strings.Replace(weeklyAudit("    command: detaching\n"), `prompt: "Audit, late by {run.late_by}."`, "prompt_file: long.md", 1))
+	w.Write(w.Paths.MachineConfig(), strings.NewReplacer(
+		"commands:\n", "commands:\n  detaching:\n    argv: [\"sh\", \"-c\", \"exec 3<&0; sleep 20 & exit 0\"]\n    timeout: 3s\n",
+		"preprompt: ", "preprompt: "+strings.Repeat("Audit every file. ", 20000),
+	).Replace(MachineConfig))
+	w.SharedFile(weeklyAudit("    command: detaching\n"))
 	w.Register()
 	d := w.Daemon()
 	w.Tick(d, At(19, 9, 29, 40))

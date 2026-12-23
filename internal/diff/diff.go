@@ -71,12 +71,38 @@ func advance(l line, oldLine, newLine int) (int, int) {
 	return oldLine + 1, newLine + 1
 }
 
+const maxCompared = 4_000_000
+
 func compare(before, after string) []line {
 	a := split(before)
 	b := split(after)
-	lcs := make([][]int, len(a)+1)
+	start := 0
+	for start < min(len(a), len(b)) && a[start] == b[start] {
+		start++
+	}
+	end := 0
+	for end < min(len(a), len(b))-start && a[len(a)-1-end] == b[len(b)-1-end] {
+		end++
+	}
+	out := prefixed(nil, unchanged, a[:start])
+	out = append(out, changes(a[start:len(a)-end], b[start:len(b)-end])...)
+	return prefixed(out, unchanged, a[len(a)-end:])
+}
+
+func prefixed(out []line, prefix string, texts []string) []line {
+	for _, text := range texts {
+		out = append(out, line{prefix, text})
+	}
+	return out
+}
+
+func changes(a, b []string) []line {
+	if len(a)*len(b) > maxCompared {
+		return prefixed(prefixed(nil, removed, a), added, b)
+	}
+	lcs := make([][]int32, len(a)+1)
 	for i := range lcs {
-		lcs[i] = make([]int, len(b)+1)
+		lcs[i] = make([]int32, len(b)+1)
 	}
 	for i := len(a) - 1; i >= 0; i-- {
 		for j := len(b) - 1; j >= 0; j-- {

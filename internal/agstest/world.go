@@ -95,6 +95,11 @@ func (r *Recorder) Notify(event, title, message string) {
 	r.Notes = append(r.Notes, Notification{event, title, message})
 }
 
+func (r *Recorder) Block() (release func()) {
+	r.mu.Lock()
+	return r.mu.Unlock
+}
+
 func (r *Recorder) Count(event string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

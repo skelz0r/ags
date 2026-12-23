@@ -7,5 +7,5 @@ func send(title, message string) {
 	if err != nil {
 		return
 	}
-	exec.Command(program, "--app-name=ags", "--", title, message).Run()
+	run(program, "--app-name=ags", "--", title, message)
 }

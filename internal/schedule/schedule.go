@@ -34,6 +34,11 @@ func Parse(expr string, loc *time.Location) (*Schedule, error) {
 	if strings.HasPrefix(expr, "CRON_TZ=") || strings.HasPrefix(expr, "TZ=") {
 		return nil, fmt.Errorf("set the timezone with the timezone key, not in the schedule")
 	}
+	for _, field := range strings.Fields(expr) {
+		if strings.Trim(field, ",") == "" {
+			return nil, fmt.Errorf("invalid schedule %q: the field %q has no value", expr, field)
+		}
+	}
 	if loc == nil {
 		loc = time.Local
 	}

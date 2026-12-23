@@ -35,9 +35,9 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	if pb.Kind == problem.Loop {
 		sig += pb.Ref
 	}
-	fixed, fixable := "", false
+	fixed, hunks, fixable := "", "", false
 	if pb.Kind == problem.SilentSkip && editableFromInbox(j) {
-		fixed, fixable = SilentSkipFix(j.Precheck)
+		fixed, hunks, fixable = shownFix(j.Precheck)
 	}
 	var actions []state.NavetteAction
 	item.Target, item.Options, actions = healthActions(p, j, pb, fixed)
@@ -58,7 +58,6 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	b.WriteString("\n\n" + evidence(p, pb))
 	fmt.Fprintf(&b, "\n\n**À faire** : %s", text.todo)
 	if fixable {
-		hunks := diff.Hunks(j.Precheck, fixed, approvalContext)
 		fence := codeFence(hunks)
 		fmt.Fprintf(&b, "\n\n%sdiff\n%s%s", fence, hunks, fence)
 	}
@@ -68,6 +67,18 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 	fmt.Fprintf(&b, "\n\nDétails : `ags runs --job %s`. Cet item se ferme tout seul quand le signal disparaît.", j.Name)
 	item.Description = b.String()
 	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: pb.Since, actions: actions, notice: notice}
+}
+
+func shownFix(precheck string) (string, string, bool) {
+	fixed, fixable := SilentSkipFix(precheck)
+	if !fixable {
+		return "", "", false
+	}
+	hunks := diff.Hunks(precheck, fixed, approvalContext)
+	if len(hunks) > approvalDiffMax {
+		return "", "", false
+	}
+	return fixed, hunks, true
 }
 
 func editableFromInbox(j *config.Job) bool {

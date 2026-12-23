@@ -1,6 +1,14 @@
 package notify
 
-import "github.com/skelz0r/ags/internal/config"
+import (
+	"context"
+	"os/exec"
+	"time"
+
+	"github.com/skelz0r/ags/internal/config"
+)
+
+const sendTimeout = 5 * time.Second
 
 type Desktop struct {
 	Machine func() *config.Machine
@@ -11,4 +19,10 @@ func (n Desktop) Notify(event, title, message string) {
 		return
 	}
 	send(title, message)
+}
+
+func run(program string, args ...string) {
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	exec.CommandContext(ctx, program, args...).Run()
 }

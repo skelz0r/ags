@@ -68,6 +68,9 @@ Edit the jobs of a project registered with `ags`. The reference is
      repo lists it, with every script it calls in turn:
      `approve_files: [bin/check]`. Without it a pull that changes the
      script runs without approval;
+   - limits: 64 KiB for each file (`.ags.yml`, prompts, approved files),
+     100 jobs in a file, 32 files in `approve_files`, 1 MiB to approve
+     for the project, the preprompt counted for each job;
 6. Add a `precheck` when a cheap shell test avoids empty runs. Exit 0
    runs the job; exit 1 with nothing on stderr skips it, stdout kept as
    the reason; anything else (exit 1 after writing to stderr, another

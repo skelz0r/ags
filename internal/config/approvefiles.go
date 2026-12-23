@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,8 +13,8 @@ import (
 )
 
 const (
-	approveFilesKey   = "approve_files"
-	approvedFileLimit = 64 * 1024
+	approveFilesKey  = "approve_files"
+	maxApprovedFiles = 32
 )
 
 type ApprovedFile struct {
@@ -23,15 +22,18 @@ type ApprovedFile struct {
 	sum  [sha256.Size]byte
 }
 
-func (rf *rawFile) parseApproveFiles(job string, p pair) ([]field, Issues) {
-	var issues Issues
+func (rf *rawFile) parseApproveFiles(job string, p pair, issues *Issues) []field {
 	if filepath.Base(rf.Path) == LocalFileName {
 		issues.add(rf.Path, p.key.Line, "job %q: %s only goes in %s: the local file needs no approval", job, approveFilesKey, SharedFileName)
-		return nil, issues
+		return nil
 	}
 	if p.value.Kind != yaml.SequenceNode {
 		issues.add(rf.Path, p.key.Line, "job %q: %s: expected a list of files", job, approveFilesKey)
-		return nil, issues
+		return nil
+	}
+	if count := len(p.value.Content); count > maxApprovedFiles {
+		issues.add(rf.Path, p.key.Line, "job %q: %s: %d files, at most %d for a job", job, approveFilesKey, count, maxApprovedFiles)
+		return nil
 	}
 	var files []field
 	for _, node := range p.value.Content {
@@ -39,9 +41,13 @@ func (rf *rawFile) parseApproveFiles(job string, p pair) ([]field, Issues) {
 			issues.add(rf.Path, node.Line, "job %q: %s: expected a path", job, approveFilesKey)
 			continue
 		}
+		if slices.ContainsFunc(files, func(f field) bool { return filepath.Clean(f.Value) == filepath.Clean(node.Value) }) {
+			issues.add(rf.Path, node.Line, "job %q: %s: %q is listed twice", job, approveFilesKey, node.Value)
+			continue
+		}
 		files = append(files, field{Value: node.Value, Line: node.Line, File: rf.Path})
 	}
-	return files, issues
+	return files
 }
 
 func (l Loader) approvedFiles(p *Project, shared *rawJob) ([]ApprovedFile, string, Issues) {
@@ -61,7 +67,12 @@ func (l Loader) approvedFiles(p *Project, shared *rawJob) ([]ApprovedFile, strin
 		}
 		sum := sha256.Sum256(content)
 		files = append(files, ApprovedFile{Path: f.Value, sum: sum})
-		fmt.Fprintf(&text, "file %q (sha256 %x):\n%s", f.Value, sum, indentBlock(string(content)))
+		shown := fmt.Sprintf("file %q (sha256 %x):\n%s", f.Value, sum, indentBlock(string(content)))
+		if err := l.countToApprove(len(shown)); err != nil {
+			issues.add(f.File, f.Line, "job %q: %v", shared.Name, err)
+			return nil, "", issues
+		}
+		text.WriteString(shown)
 	}
 	return files, text.String(), issues
 }
@@ -78,18 +89,11 @@ func readApprovedFile(dir, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(source)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, errors.New("file not found")
-	case err != nil:
-		return nil, err
-	case !info.Mode().IsRegular():
-		return nil, errors.New("not a regular file")
-	case info.Size() > approvedFileLimit:
-		return nil, fmt.Errorf("over %d KiB, too long to review", approvedFileLimit/1024)
+	content, err := readRegular(source, fileLimit)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNotFound
 	}
-	return os.ReadFile(source)
+	return content, err
 }
 
 func (p *Project) ChangedSinceLoaded(j *Job) (string, bool) {

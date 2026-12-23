@@ -46,7 +46,7 @@ func findRepo(dir string) (gitRepo, bool) {
 			if info.IsDir() {
 				return gitRepo{at, filepath.Join(dotGit, "index")}, true
 			}
-			if data, err := os.ReadFile(dotGit); err == nil {
+			if data, err := readRegular(dotGit, fileLimit); err == nil {
 				if gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: "); ok {
 					if !filepath.IsAbs(gitDir) {
 						gitDir = filepath.Join(at, gitDir)

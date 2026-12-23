@@ -129,7 +129,8 @@ gets no `blocked` nor `health` item until it adds them. An agent's
 `failed` report goes with `failed`. `channels` takes any of:
 
 - `desktop`: a macOS notification through `osascript`, on Linux
-  `notify-send`, silently nothing when it is not installed; `macos` is
+  `notify-send`, silently nothing when it is not installed, given up
+  after 5 s; `macos` is
   an older name for it. One notification per event; `no_report` is not
   sent there.
 - `navette`: the daemon runs `navette post` (found in the `PATH` the
@@ -266,7 +267,7 @@ Fields:
 | `timezone` | machine timezone | IANA name, for every job of the file |
 | `preprompt` / `preprompt_file` | | text put before every job's prompt of the project, the file under the same rule as `prompt_file` |
 | `jobs.<name>` | | `[a-z0-9-]{1,40}` |
-| `schedule` | required | 5-field cron or `@hourly`, `@daily`, `@weekly`, `@monthly` (`@yearly` and `@midnight` too; no `@every`) |
+| `schedule` | required | 5-field cron or `@hourly`, `@daily`, `@weekly`, `@monthly` (`@yearly` and `@midnight` too; no `@every`); a field made only of commas is an error |
 | `prompt` / `prompt_file` | one required | inline text, or a path relative to the project; in this file, one that leaves the project, symbolic links resolved, is an error: its content is shown, and sent to the inbox, before any approval |
 | `command` | `default_command` | name of a command of the machine config |
 | `precheck` | | shell command run in the project before the job |
@@ -286,6 +287,23 @@ templated, preprompts included.
 
 A project file holds no command, only a command name: whatever a repo
 contains, it cannot choose what program runs on the machine.
+
+The daemon loads every project in one loop, before any approval, so what
+a project makes it read is bounded. Past a limit the project is in
+config error, like any invalid file, and the others keep running:
+
+| What | Limit |
+|---|---|
+| `.ags.yml`, `.ags.local.yml`, each `prompt_file`, `preprompt_file` and file of `approve_files` | 64 KiB, and a regular file once links are resolved: a device, a pipe or a directory is refused without being read |
+| jobs in one file | 100 |
+| `approve_files` of one job | 32, each listed once |
+| what the shared jobs of one project give to approve, added up (the preprompt counts for each job) | 1 MiB |
+| problems listed for one project | 50, then a line saying there are more, besides what git answers about the local file; each message cut in its middle past 500 characters |
+
+A file named by the local config has the same limits: a versioned one
+can change with a pull. What ags writes itself (`ags new`, `pause`,
+`resume`, `delete`, a fix from the inbox) is refused when it would pass
+them; a file saved in `ags edit` is yours, and validated after.
 
 ## Local config: `.ags.local.yml`
 
@@ -382,7 +400,7 @@ machine without you seeing it.
 - A script of the repo that the precheck or the agent runs is not part of
   that text: with `precheck: sh bin/check`, a pull that changes
   `bin/check` runs it unasked. `approve_files: [bin/check]` adds the
-  content of each file, 64 KiB at most, to the fingerprint and to the
+  content of each file, 64 KiB at most, 32 files at most, to the fingerprint and to the
   diff, the inbox included. ags cannot know what a shell line calls: a
   file left out, or called by a declared one, is not covered.
   - The files follow the rule of `prompt_file`: inside the project,
@@ -397,11 +415,18 @@ machine without you seeing it.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
   its occurrences are recorded `skipped` (`unapproved`), folded into
-  one entry, with one notification per change.
+  one entry, with one notification per change. Jobs of one project due
+  at the same tick share it: it gives their count, the first five names
+  and `ags approve <project>`. Notifications are sent in the background,
+  one after the other: a slow desktop does not hold the schedule. A
+  daemon that stops sends those left first.
 - Approving shows the diff against the last approved version, or the
   whole job the first time: added lines in green, removed ones in red,
   as in the TUI. Colors only on a terminal, without `NO_COLOR`; `--json`
-  keeps the diff plain.
+  keeps the diff plain. Two versions too different to compare line by
+  line (past 4 million pairs of lines, the lines they start and end with
+  in common left out) show every line of the old one removed, then every
+  line of the new one added: longer to read, nothing left out.
 - What is shown to be approved hides nothing, in the CLI (`ags add` and
   `--json` included), the TUI and the inbox: control characters other
   than tab and newline, characters that reverse the writing direction,
@@ -1115,6 +1140,7 @@ last 24 h:
     it, a line ending `|| exit 1` gets that echo in a group, and a
     last line that is a bare `test …` or `[ … ]` gets
     `|| { echo 'rien à faire : <the test> est faux'; exit 1; }`.
+    A fix whose diff is longer than what an approval shows is not offered.
     Its signature is its kind (and the `ref` for
     `loop`), so a chronic signal is not posted again when its numbers
     move. A notice (`missed`, the daemon's health, an advisory
