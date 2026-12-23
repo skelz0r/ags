@@ -319,7 +319,7 @@ jobs:
 ```
 
 `ags validate` and `ags doctor` warn when the local file is not ignored
-by git (`git check-ignore`).
+by git (`git check-ignore`), or when git fails to tell.
 
 A local file tracked by git is a config error everywhere the project is
 loaded, the daemon included: it runs without approval because you wrote
@@ -340,6 +340,12 @@ it, read it, take it out of git (`git rm --cached`), then ignore it.
   is used as is. A repository without a `.git` in the project or a parent
   directory (a bare dotfiles repository with a separate work tree) is
   not seen. When git fails for another reason, the file is refused.
+- Asking git runs no program named by the repository's configuration: a
+  project may be read before anything in it is trusted. Every call
+  disables `core.fsmonitor`, ignores a bare repository found in a
+  directory (`safe.bareRepository=explicit`) and fetches nothing. A
+  partial clone with a sparse index that lacks the objects needed to
+  list its files is therefore refused, until git has fetched them.
 - A local file you make a link to a versioned file is yours to choose, as
   is a `prompt_file` it names there: a pull changes what runs, unasked.
 

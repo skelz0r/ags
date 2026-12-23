@@ -161,8 +161,8 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 		return nil, issues
 	}
 	issues = append(issues, l.resolve(p, shared, local)...)
-	if local.Exists && !l.SkipIgnoreCheck && !gitIgnored(dir, LocalFileName) {
-		p.Warnings.add(p.LocalFile, 0, "not ignored by git: add %s to .gitignore", LocalFileName)
+	if local.Exists && !l.SkipIgnoreCheck {
+		p.checkIgnored()
 	}
 	if len(issues) > 0 {
 		return nil, issues

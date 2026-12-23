@@ -28,6 +28,8 @@ var repositoryVariables = []string{
 	"GIT_OBJECT_DIRECTORY", "GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS", "LC_ALL",
 }
 
+var noRepositoryProgram = []string{"-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "advice.sparseIndexExpanded=false"}
+
 type gitRepo struct {
 	root  string
 	index string
@@ -111,14 +113,14 @@ func couldName(listed, name string) bool {
 func git(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", slices.Concat(noRepositoryProgram, []string{"-C", dir}, args)...)
 	cmd.WaitDelay = time.Second
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); !slices.Contains(repositoryVariables, name) {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("git did not answer within %s", gitTimeout)
@@ -205,8 +207,14 @@ func gitMessage(err error) string {
 	return err.Error()
 }
 
-func gitIgnored(dir, name string) bool {
-	_, err := git(dir, "check-ignore", "-q", name)
+func (p *Project) checkIgnored() {
+	_, err := git(p.Dir, "check-ignore", "-q", LocalFileName)
 	var exit *exec.ExitError
-	return !errors.As(err, &exit) || exit.ExitCode() != 1
+	switch {
+	case err == nil:
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		p.Warnings.add(p.LocalFile, 0, "not ignored by git: add %s to .gitignore", LocalFileName)
+	case !gitUnavailable(err):
+		p.Warnings.add(p.LocalFile, 0, "cannot tell whether git ignores it: %s", gitMessage(err))
+	}
 }
