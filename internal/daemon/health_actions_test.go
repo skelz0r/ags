@@ -81,7 +81,7 @@ func TestBlockedOrEmptyReportsRaiseAnItemListingTheRunsBehindIt(t *testing.T) {
 			t.Fatalf("expected the blocked and empty runs in the evidence, not the done one: run %d shown %v in %q", i, shown, desc)
 		}
 	}
-	if options := optionsOf(post); !slices.Equal(options, []string{"Diagnostiquer et corriger", "C’est normal pour ce job", "Rappeler dans 7 jours"}) {
+	if options := optionsOf(post); !slices.Equal(options, []string{"Diagnostiquer et corriger", "C’est normal pour ce job (unproductive)", "Rappeler dans 7 jours (unproductive)"}) {
 		t.Fatalf("expected the item to offer a diagnosis, to mute and to snooze, got %v", options)
 	}
 }
@@ -90,7 +90,7 @@ func TestMutingASignalClosesTheItemForGood(t *testing.T) {
 	w, d, _ := unproductiveWatcher(t)
 
 	w.Now = At(22, 11, 0, 0)
-	w.MustCLI("action", "ags:proj:watch", "--label", "C’est normal pour ce job", "--reason", "the feed is down on weekends")
+	w.MustCLI("action", "ags:proj:watch", "--label", "C’est normal pour ce job (unproductive)", "--reason", "the feed is down on weekends")
 	w.TickEvery(d, At(22, 11, 0, 0), At(22, 11, 1, 0), 30*time.Second)
 	posts := w.NavettePostsFor("ags:proj:watch")
 	if len(posts) != 2 || posts[1].Flags["--status"] != "done" || !strings.Contains(posts[1].Flags["--description"], "the feed is down on weekends") {
@@ -109,11 +109,36 @@ func TestMutingASignalClosesTheItemForGood(t *testing.T) {
 	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[2:], "waiting")
 }
 
+func TestAClickMadeForASignalTheItemNoLongerShowsSilencesNothing(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile(healthJob("0 9 * * *", "agent", "cat skipped; exit 1"))
+	w.Write("skipped", "")
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 8, 59, 30), At(19, 9, 1, 0), 30*time.Second)
+	shown := optionsOf(onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting"))
+
+	w.Write("skipped", "warning: the feed refused half of the pages\n")
+	w.TickEvery(d, At(20, 8, 59, 30), At(20, 9, 1, 0), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch")[1:], "waiting")
+
+	for _, label := range shown[len(shown)-2:] {
+		if res := w.CLI("action", "ags:proj:watch", "--label", label); res.Exit == 0 || !strings.Contains(res.Stderr, "nothing run") {
+			t.Fatalf("expected %q refused, the item moved on to another signal, got %+v", label, res)
+		}
+	}
+	w.TickEvery(d, At(20, 9, 1, 30), At(20, 9, 3, 0), 30*time.Second)
+	if posts := w.NavettePostsFor("ags:proj:watch"); len(posts) != 2 {
+		t.Fatalf("expected the item of the new signal left open, got %+v", posts)
+	}
+}
+
 func TestASnoozedSignalComesBackAfterSevenDaysIfItIsStillThere(t *testing.T) {
 	w, d, _ := unproductiveWatcher(t)
 
 	w.Now = At(22, 11, 0, 0)
-	w.MustCLI("action", "ags:proj:watch", "--label", "Rappeler dans 7 jours")
+	w.MustCLI("action", "ags:proj:watch", "--label", "Rappeler dans 7 jours (unproductive)")
 	w.TickEvery(d, At(22, 11, 0, 0), At(22, 11, 2, 0), 30*time.Second)
 	w.TickEvery(d, At(29, 10, 58, 0), At(29, 10, 59, 30), 30*time.Second)
 	posts := w.NavettePostsFor("ags:proj:watch")

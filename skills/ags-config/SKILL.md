@@ -213,8 +213,8 @@ the only thing that approves.
   a free text that only says the signal is normal for the job (a
   reason why) is a mute instead: the brief gives the command, with
   the reason as `--reason`.
-- A mute or a reminder (« C’est normal pour ce job », « Rappeler dans
-  7 jours »): ags records it and the daemon closes the item.
+- A mute or a reminder (« C’est normal pour ce job (<signal>) »,
+  « Rappeler dans 7 jours (<signal>) »): ags records it and the daemon closes the item.
 - A fix of a health item (« Approuver ce diff (…) » under a precheck
   diff): ags writes the precheck shown to `.ags.yml` and approves it;
   commit that file alone if the project's rules say so, as the

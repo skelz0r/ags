@@ -1138,11 +1138,14 @@ last 24 h:
     one line each (run id, date, status, and for a report its status
     and summary cut at 100 characters; 5 at most, then how many
     more), then what to do. It offers « Diagnostiquer et corriger »
-    (`diagnose`), « C’est normal pour ce job » (`mute`, the signal is
+    (`diagnose`), « C’est normal pour ce job (<signal>) » (`mute`, the signal is
     left out of this job's items, `ags attention` and `ags doctor`
-    until `ags unmute`) and « Rappeler dans 7 jours » (`snooze`, the
+    until `ags unmute`) and « Rappeler dans 7 jours (<signal>) » (`snooze`, the
     item closes and comes back 7 calendar days later if the signal is
-    still there; `ags attention` and `ags doctor` still show it). The
+    still there; `ags attention` and `ags doctor` still show it). Both
+    labels name the signal (`loop`, `slow_precheck`): a job has one
+    item for all its signals, so a click made for one that the item
+    no longer shows matches nothing and silences nothing. The
     apostrophe of the mute label is typographic: a label holding a
     straight quote is none the dispatched session may pass. A click
     carries a label only, a free text comes alone: the brief of a free
