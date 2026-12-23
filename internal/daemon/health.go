@@ -177,10 +177,7 @@ func runEvidence(kind string, r *state.Run) string {
 	if summary == "" {
 		return reportLabel(r.Report.Status) + ", rapport vide"
 	}
-	if runes := []rune(summary); len(runes) > summaryShown {
-		summary = string(runes[:summaryShown]) + "…"
-	}
-	return reportLabel(r.Report.Status) + " · « " + summary + " »"
+	return reportLabel(r.Report.Status) + " · " + inlineCode(shorten(summary, summaryShown))
 }
 
 func reportLabel(status string) string {
@@ -294,7 +291,7 @@ func (d *Daemon) healthResolution(j *config.Job, signal string, now time.Time) s
 	case state.HoldMuted:
 		reason := "aucune raison donnée"
 		if h.Reason != "" {
-			reason = "raison : « " + h.Reason + " »"
+			reason = "raison : " + inlineCode(h.Reason)
 		}
 		return fmt.Sprintf("Signal coupé pour ce job (%s). `ags unmute %s %s` le rétablit.", reason, j.Key(), signal)
 	case state.HoldSnoozed:

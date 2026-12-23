@@ -1658,7 +1658,12 @@ What leaves the Mac: only the `navette` channel, to your navette
 server. An item holds the project and job names, the status, dates,
 counts, a run id, the short reason (an exit code, a timeout) and, for
 a config error, its first line (file, line and what is wrong, which
-may quote a key of the file). An `unapproved` item adds the diff of
+may quote a key of the file), cut at 500 characters. That line, an
+agent's summary and the reason given to a muted signal are posted as
+inline code, and so is a ref unless it is an `http(s)` URL, a commit, a
+range of commits or an issue number (`#12`, `owner/repo#12`), alone or
+after one word (`commit a1b2c3d`), left bare for navette to link: none
+of them can add another link or a section to the item. An `unapproved` item adds the diff of
 the job's prompt, precheck, command, project preprompt and the content
 of its `approve_files`, before you approve them. For a local job it holds
 the project preprompt only, never what the local file says: a job that

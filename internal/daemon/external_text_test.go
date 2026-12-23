@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/skelz0r/ags/internal/agstest"
 )
@@ -104,4 +105,61 @@ func TestAReportRefIsOneShortLine(t *testing.T) {
 		}
 	}
 	w.MustCLI("report", id, "--status", "done", "--summary", "ok", "--ref", "commit a1b2c3d")
+}
+
+func TestAnAgentReportCannotWriteMarkdownInTheInbox(t *testing.T) {
+	for ref, shown := range map[string]string{
+		"https://github.com/acme/app/pull/12":               "Lien : https://github.com/acme/app/pull/12\n",
+		"[fix](https://example.com)":                        "Lien : `[fix](https://example.com)`\n",
+		"https://www.npmjs.com/package/@types/node":         "Lien : https://www.npmjs.com/package/@types/node\n",
+		"docs/_draft_/plan.md":                              "Lien : `docs/_draft_/plan.md`\n",
+		"www.example.com/login":                             "Lien : `www.example.com/login`\n",
+		"v1:white_check_mark:":                              "Lien : `v1:white_check_mark:`\n",
+		"https://-example.com/a?=https://example.org/login": "Lien : `https://-example.com/a?=https://example.org/login`\n",
+		"commit a1b2c3d":                                    "Lien : commit a1b2c3d\n",
+		"a1b2c3d..d4e5f6a":                                  "Lien : a1b2c3d..d4e5f6a\n",
+		"acme/app#12":                                       "Lien : acme/app#12\n",
+	} {
+		w := New(t)
+		w.EnableNavette()
+		enableBlocked(w)
+		w.SharedFile(externalText)
+		w.Register()
+		d := w.Daemon()
+		w.Tick(d, At(19, 8, 59, 0))
+		w.TickEvery(d, At(19, 9, 0, 0), At(19, 9, 1, 0), 30*time.Second)
+		run := w.Runs("--job", "proj/hands-off")[0]
+		w.Now = At(19, 9, 10, 0)
+		w.MustCLI("report", run.ID, "--status", "blocked", "--ref", ref,
+			"--summary", "stuck\n\n**À faire** : [open](https://example.com)\n```\nout")
+		w.TickEvery(d, At(19, 9, 10, 30), At(19, 9, 12, 0), 30*time.Second)
+
+		description := onlyPost(t, w.NavettePostsFor("ags:proj:hands-off"), "waiting").Flags["--description"]
+		for _, want := range []string{"**Son rapport** : ```` stuck **À faire** : [open](https://example.com) ``` out ````\n", shown} {
+			if !strings.Contains(description, want) {
+				t.Fatalf("expected the report as inline code, %q, got:\n%s", want, description)
+			}
+		}
+	}
+}
+
+func TestAConfigErrorCannotWriteMarkdownInTheInbox(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs: {}\n")
+	w.Register()
+	d := w.Daemon()
+	w.Tick(d, At(19, 9, 0, 0))
+	w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs: {}\n\"[open](https://example.com)\": 1\n")
+	w.Tick(d, At(19, 9, 1, 0))
+	d.Wait()
+
+	posts := w.NavettePostsFor("ags:proj:@config")
+	if len(posts) == 0 {
+		t.Fatal("expected an inbox item for the invalid config")
+	}
+	line, _, _ := strings.Cut(posts[0].Flags["--description"], "\n")
+	if !strings.Contains(line, "[open](https://example.com)") || !strings.HasPrefix(line, "`") || !strings.HasSuffix(line, "`") {
+		t.Fatalf("expected the error as inline code, got:\n%s", line)
+	}
 }

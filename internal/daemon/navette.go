@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -313,7 +314,7 @@ func (d *Daemon) configCondition(source string, e state.ConfigError) navetteCond
 			Title:  "ags: invalid config for " + label,
 			Status: navetteWaiting,
 			Description: fmt.Sprintf("%s\n\nSince %s. Fix the file: `ags validate` shows every error, the daemon keeps the last valid version meanwhile.",
-				firstLine(e.Message), e.Since.Local().Format(timeLayout)),
+				inlineCode(shorten(firstLine(e.Message), configErrorShown)), e.Since.Local().Format(timeLayout)),
 		},
 	}
 }
@@ -442,10 +443,10 @@ func reportCondition(p *config.Project, item notify.NavetteItem, pb problem.Prob
 		fmt.Fprintf(&b, "L'agent du run du %s a rapporté un échec.", at)
 	}
 	if summary := strings.TrimSpace(r.Report.Summary); summary != "" {
-		fmt.Fprintf(&b, "\n\n**Son rapport** : %s", summary)
+		fmt.Fprintf(&b, "\n\n**Son rapport** : %s", inlineCode(summary))
 	}
 	if r.Report.Ref != "" {
-		fmt.Fprintf(&b, "\n\nLien : %s", r.Report.Ref)
+		fmt.Fprintf(&b, "\n\nLien : %s", linkable(r.Report.Ref))
 	}
 	fmt.Fprintf(&b, "\n\nLes prechecks sans rien à faire ne changent rien : cet item reste ouvert tant qu'`ags attention` le liste, jusqu'au prochain run dont l'agent rapporte autre chose, ou 7 jours après ce rapport.\n\nDétails : `ags show %s`.", r.ID)
 	item.Status, item.Description = navetteWaiting, b.String()
@@ -587,6 +588,8 @@ const (
 	rerunOption    = "Relancer"
 	diagnoseOption = "Diagnostiquer"
 	precheckShown  = 120
+
+	configErrorShown = 500
 )
 
 func repairActions(p *config.Project, j *config.Job, last *state.Run) (string, []string, []state.NavetteAction) {
@@ -730,7 +733,28 @@ func formatTook(d time.Duration) string {
 	return config.FormatDuration(d)
 }
 
+var plainRef = regexp.MustCompile(`^(` +
+	`https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?([/?#][\p{L}\p{N}._~,@/?#&=%+:-]*[\p{L}\p{N}/])?` +
+	`|([A-Za-z]+ )?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9.-]*)?#[0-9]+` +
+	`|([A-Za-z]+ )?[0-9a-f]{7,40}(\.{2,3}[0-9a-f]{7,40})?` +
+	`)$`)
+
+func linkable(ref string) string {
+	if plainRef.MatchString(ref) {
+		return ref
+	}
+	return inlineCode(ref)
+}
+
+func shorten(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
+}
+
 func inlineCode(text string) string {
+	text = diff.VisibleLine(text)
 	fence := strings.Repeat("`", longestBackticks(text)+1)
 	if strings.Contains(text, "`") {
 		return fence + " " + text + " " + fence
