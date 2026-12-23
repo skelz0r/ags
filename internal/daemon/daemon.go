@@ -28,6 +28,7 @@ const (
 	KeepAbsent    = 7 * 24 * time.Hour
 	machineKey    = "@machine"
 	registryKey   = "@registry"
+	notedJobs     = 5
 )
 
 var ErrAlreadyRunning = errors.New("another ags daemon is running")
@@ -62,6 +63,7 @@ type Daemon struct {
 	pendingErrors []loadError
 
 	mu             sync.Mutex
+	delivering     sync.Mutex
 	running        map[string]*state.Run
 	navetteBusy    bool
 	panesBusy      bool
@@ -183,6 +185,8 @@ type decision struct {
 	start   *state.Run
 	hold    bool
 	notify  []note
+
+	unapproved bool
 }
 
 type note struct{ event, title, message string }
@@ -221,9 +225,7 @@ func (d *Daemon) Tick(now time.Time) error {
 		return err
 	}
 	d.endHalt(now)
-	for _, n := range reloadNotes {
-		d.notify(n)
-	}
+	notes := reloadNotes
 	for _, dec := range decisions {
 		for _, r := range dec.records {
 			entry, err := d.store.Record(r)
@@ -234,16 +236,61 @@ func (d *Daemon) Tick(now time.Time) error {
 				d.logf("%s %s: %s %s", r.Key(), r.ScheduledFor.Format(time.RFC3339), r.Status, r.Reason)
 			}
 		}
-		for _, n := range dec.notify {
-			d.notify(n)
-		}
+		notes = append(notes, dec.notify...)
 		if dec.start != nil {
 			d.start(dec)
 		}
 	}
+	d.deliver(append(notes, approvalNotes(decisions)...))
 	d.reconcileNavette(now)
 	d.closePanes(now)
 	return nil
+}
+
+func (d *Daemon) deliver(notes []note) {
+	if len(notes) == 0 {
+		return
+	}
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.delivering.Lock()
+		defer d.delivering.Unlock()
+		for _, n := range notes {
+			d.notify(n)
+		}
+	}()
+}
+
+func approvalNotes(decisions []*decision) []note {
+	var projects []string
+	jobs := map[string][]string{}
+	for _, dec := range decisions {
+		if !dec.unapproved {
+			continue
+		}
+		if name := dec.project.Name; len(jobs[name]) == 0 {
+			projects = append(projects, name)
+		}
+		jobs[dec.project.Name] = append(jobs[dec.project.Name], dec.job.Name)
+	}
+	var notes []note
+	for _, project := range projects {
+		names := jobs[project]
+		if len(names) == 1 {
+			key := project + "/" + names[0]
+			notes = append(notes, note{"unapproved", "ags: " + key + " needs approval",
+				"its prompt, precheck, command or approved files changed: run ags approve " + key})
+			continue
+		}
+		listed := strings.Join(names[:min(len(names), notedJobs)], ", ")
+		if more := len(names) - notedJobs; more > 0 {
+			listed += fmt.Sprintf(" and %d more", more)
+		}
+		notes = append(notes, note{"unapproved", fmt.Sprintf("ags: %d jobs of %s need approval", len(names), project),
+			listed + ": run ags approve " + project})
+	}
+	return notes
 }
 
 func (d *Daemon) notify(n note) {
@@ -377,8 +424,7 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 		r.Trigger = trigger
 		if st.Notified["unapproved:"+key] != j.Fingerprint {
 			st.Notified["unapproved:"+key] = j.Fingerprint
-			dec.notify = append(dec.notify, note{"unapproved", "ags: " + key + " needs approval",
-				"its prompt, precheck, command or approved files changed: run ags approve " + key})
+			dec.unapproved = true
 		}
 		return dec
 	}

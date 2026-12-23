@@ -129,7 +129,8 @@ gets no `blocked` nor `health` item until it adds them. An agent's
 `failed` report goes with `failed`. `channels` takes any of:
 
 - `desktop`: a macOS notification through `osascript`, on Linux
-  `notify-send`, silently nothing when it is not installed; `macos` is
+  `notify-send`, silently nothing when it is not installed, given up
+  after 5 s; `macos` is
   an older name for it. One notification per event; `no_report` is not
   sent there.
 - `navette`: the daemon runs `navette post` (found in the `PATH` the
@@ -414,7 +415,11 @@ machine without you seeing it.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
   its occurrences are recorded `skipped` (`unapproved`), folded into
-  one entry, with one notification per change.
+  one entry, with one notification per change. Jobs of one project due
+  at the same tick share it: it gives their count, the first five names
+  and `ags approve <project>`. Notifications are sent in the background,
+  one after the other: a slow desktop does not hold the schedule. A
+  daemon that stops sends those left first.
 - Approving shows the diff against the last approved version, or the
   whole job the first time: added lines in green, removed ones in red,
   as in the TUI. Colors only on a terminal, without `NO_COLOR`; `--json`

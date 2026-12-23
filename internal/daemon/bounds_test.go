@@ -165,6 +165,32 @@ func TestAMachineCommandThatIsInvalidPastTheListedProblemsIsNotUsable(t *testing
 	}
 }
 
+func TestASlowDesktopDoesNotHoldTheTick(t *testing.T) {
+	w := New(t)
+	w.SharedFile(manyJobs(2, ""))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.Tick(d, At(19, 9, 59, 30))
+	release := w.Notes.Block()
+	ticked := make(chan struct{})
+	go func() {
+		defer close(ticked)
+		w.Tick(d, At(19, 10, 0, 0))
+		w.Tick(d, At(19, 10, 0, 30))
+	}()
+	select {
+	case <-ticked:
+	case <-time.After(refusedWithin):
+		release()
+		t.Fatal("expected the ticks to end while the desktop does not answer")
+	}
+	release()
+	d.Wait()
+	if w.Notes.Count("unapproved") != 1 {
+		t.Fatalf("expected the notification sent in the end, got %+v", w.Notes.Notes)
+	}
+}
+
 func TestAnEditCannotGrowTheFilePastWhatIsReadBack(t *testing.T) {
 	w := New(t)
 	w.SharedFile(everyMinute)
@@ -191,6 +217,39 @@ func TestAProjectPastALimitDoesNotStopTheOthers(t *testing.T) {
 	}
 	if w.Notes.Count("invalid") != 1 {
 		t.Fatalf("expected the broken one notified once, got %+v", w.Notes.Notes)
+	}
+}
+
+func TestANotificationWaitingWhenTheDaemonStopsIsStillSent(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	other := filepath.Join(w.Root, "other")
+	w.Write(filepath.Join(other, ".ags.yml"), everyMinute)
+	w.MustCLI("add", other, "--name", "other")
+	d := w.Daemon()
+	w.Tick(d, At(19, 9, 59, 30))
+	release := w.Notes.Block()
+	w.Tick(d, At(19, 10, 0, 0))
+	time.AfterFunc(50*time.Millisecond, release)
+	d.Stop()
+	if w.Notes.Count("unapproved") != 2 {
+		t.Fatalf("expected both notifications sent, got %+v", w.Notes.Notes)
+	}
+}
+
+func TestJobsOfOneProjectThatNeedApprovalTogetherShareOneNotification(t *testing.T) {
+	w := New(t)
+	w.SharedFile(manyJobs(7, ""))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 2, 0), 30*time.Second)
+	if w.Notes.Count("unapproved") != 1 {
+		t.Fatalf("expected one notification, got %+v", w.Notes.Notes)
+	}
+	note := w.Notes.Notes[0]
+	if note.Title != "ags: 7 jobs of proj need approval" || !strings.HasSuffix(note.Message, "and 2 more: run ags approve proj") {
+		t.Fatalf("expected the count and the command, got %+v", note)
 	}
 }
 
