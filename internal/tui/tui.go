@@ -64,6 +64,7 @@ type model struct {
 	runs      []cli.RunView
 	runsJob   string
 	detail    []string
+	rawDetail string
 	approve   []pendingApproval
 	reviewed  bool
 	preprompt string
@@ -216,6 +217,7 @@ func (m *model) handle(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.width, m.height = msg.Width, msg.Height
+		m.wrapDetail()
 		return nil
 	case tickMsg:
 		if m.prompt == nil && m.confirm == nil {
@@ -361,13 +363,7 @@ func (m *model) updateKey(key string) tea.Cmd {
 		return m.jobsKey(key)
 	case screenRuns:
 		if key == "enter" && m.cursor[screenRuns] < len(m.runs) {
-			text, err := m.c.detail(m.runs[m.cursor[screenRuns]].ID)
-			if err != nil {
-				m.fail(err)
-				return nil
-			}
-			m.detail = strings.Split(text, "\n")
-			m.push(screenDetail)
+			m.openDetail(m.runs[m.cursor[screenRuns]].ID)
 		}
 	case screenLocalFile:
 		if key == "y" {
@@ -597,6 +593,21 @@ func (m *model) body() string {
 	return m.attentionView()
 }
 
+func (m *model) openDetail(run string) {
+	text, err := m.c.detail(run)
+	if err != nil {
+		m.fail(err)
+		return
+	}
+	m.rawDetail = text
+	m.wrapDetail()
+	m.push(screenDetail)
+}
+
+func (m *model) wrapDetail() {
+	m.detail = strings.Split(diff.Wrap(m.rawDetail, m.width), "\n")
+}
+
 func (m *model) approvalLines() (lines []string, heads []int) {
 	for _, p := range m.approve {
 		head := "--- " + p.Job
@@ -818,7 +829,7 @@ func (m *model) footer() string {
 	line := strings.Join(parts, "  ")
 	switch {
 	case m.prompt != nil:
-		line = titleStyle.Render(m.prompt.fields[len(m.prompt.values)]+": ") + diff.VisibleText(m.prompt.current) + "█"
+		line = titleStyle.Render(m.prompt.fields[len(m.prompt.values)]+": ") + diff.VisibleText(strings.ReplaceAll(m.prompt.current, "\n", " ")) + "█"
 	case m.confirm != nil:
 		line = warnStyle.Render(diff.VisibleLine(m.confirm.question) + " [y/N]")
 	case m.message != "":

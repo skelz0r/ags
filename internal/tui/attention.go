@@ -83,13 +83,7 @@ func (m *model) attentionKey(key string) tea.Cmd {
 		case row.item != nil && row.item.Kind == cli.AttentionUnapproved:
 			return m.review(row.item.Key)
 		case row.run() != "":
-			text, err := m.c.detail(row.run())
-			if err != nil {
-				m.fail(err)
-				return nil
-			}
-			m.detail = strings.Split(text, "\n")
-			m.push(screenDetail)
+			m.openDetail(row.run())
 		case row.item != nil && row.item.Project != "":
 			m.openProject(row.item.Project)
 		}
