@@ -77,7 +77,7 @@ func (a *App) runJob(args []string) (result, error) {
 		var b strings.Builder
 		fmt.Fprintf(&b, "precheck: %s\n", diff.Indent(orNone(d.Precheck), "  "))
 		fmt.Fprintf(&b, "argv: %s\n", diff.Indent(quoteArgv(d.Argv), "  "))
-		fmt.Fprintf(&b, "cwd: %s\nstdin: %s\ntimeout: %s\n", d.Cwd, d.Stdin, d.Timeout)
+		fmt.Fprintf(&b, "cwd: %s\nstdin: %s\ntimeout: %s\n", diff.Indent(d.Cwd, "  "), d.Stdin, d.Timeout)
 		if !d.Approved {
 			b.WriteString("approval: not approved, a scheduled run would be skipped (unapproved)\n")
 		}
@@ -337,9 +337,9 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 	}
 	switch {
 	case len(v.Argv) > 0:
-		fmt.Fprintf(&b, "command   %s: %s\n", v.Command, underLabel(quoteArgv(v.Argv)))
+		fmt.Fprintf(&b, "command   %s: %s\n", underLabel(v.Command), underLabel(quoteArgv(v.Argv)))
 	case v.Command != "":
-		fmt.Fprintf(&b, "command   %s\n", v.Command)
+		fmt.Fprintf(&b, "command   %s\n", underLabel(v.Command))
 	}
 	switch {
 	case v.ExitCode != nil && len(v.Argv) == 0:

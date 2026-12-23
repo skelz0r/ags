@@ -409,7 +409,7 @@ func (a *App) confirm(question string) bool {
 	if !a.IsTTY || a.json {
 		return false
 	}
-	fmt.Fprintf(a.Stdout, "%s [y/N] ", question)
+	fmt.Fprintf(a.Stdout, "%s [y/N] ", diff.VisibleLine(question))
 	line, _ := a.reader.ReadString('\n')
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"

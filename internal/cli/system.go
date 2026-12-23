@@ -352,7 +352,7 @@ func (a *App) doctor(args []string) (result, error) {
 			mark = "FAIL"
 			failed++
 		}
-		fmt.Fprintf(&b, "%s %s: %s\n", mark, c.Name, diff.Indent(c.Detail, "     "))
+		fmt.Fprintf(&b, "%s %s: %s\n", mark, oneLine(c.Name), diff.Indent(c.Detail, "     "))
 	}
 	if failed > 0 {
 		return result{text: b.String()}, &Error{Code: CodeError, Message: fmt.Sprintf("%d check(s) failed", failed), exit: ExitError, data: checks}

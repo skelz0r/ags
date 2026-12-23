@@ -285,7 +285,7 @@ func (a *App) projects(args []string) (result, error) {
 		if len(v.Errors) > 0 {
 			status = "invalid: " + v.Errors[0].String()
 		}
-		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", v.Name, len(v.Jobs), paths.Abbreviate(v.Path, a.Getenv("HOME")), status)
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", v.Name, len(v.Jobs), oneLine(paths.Abbreviate(v.Path, a.Getenv("HOME"))), status)
 	}
 	w.Flush()
 	text := diff.VisibleText(b.String())
@@ -398,7 +398,7 @@ func (a *App) validate(args []string) (result, error) {
 	text := diff.VisibleText(b.String()) + LocalPrepromptNote(v.LocalPreprompt)
 	b.Reset()
 	for _, j := range v.Jobs {
-		fmt.Fprintf(&b, "%s (%s, %s, command %s)%s\n", j.Name, j.Origin, j.Description, j.Command, flagsOf(j))
+		fmt.Fprintf(&b, "%s (%s, %s, command %s)%s\n", j.Name, j.Origin, oneLine(j.Description), oneLine(j.Command), flagsOf(j))
 		for _, t := range j.Next {
 			fmt.Fprintf(&b, "  %s\n", formatTime(t, p.Location))
 		}
@@ -460,7 +460,7 @@ func (a *App) jobs(args []string) (result, error) {
 			if j.LastRun != nil {
 				last = j.LastRun.LastScheduled().Local().Format("01-02 15:04") + " " + StatusLabel(j.LastRun.Status, j.LastRun.Reason)
 			}
-			fmt.Fprintf(w, "%s%s\t%s\t%s\t%s\t%s\t%s\n", j.Key, flagsOf(j), j.Description, j.Command, j.Origin, next, last)
+			fmt.Fprintf(w, "%s%s\t%s\t%s\t%s\t%s\t%s\n", j.Key, flagsOf(j), oneLine(j.Description), oneLine(j.Command), j.Origin, next, last)
 		}
 	}
 	w.Flush()
