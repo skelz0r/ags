@@ -873,6 +873,8 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   the error is recorded once, notified, and shown in the TUI until
   fixed. The last valid version lives in the daemon's memory: a
   project already invalid when the daemon starts runs nothing.
+- A file that changes while it is being loaded is loaded again at the
+  next tick.
 - After a wake (a gap of more than two ticks) firing waits 60 s, for
   the network to come back.
 - Commands run concurrently up to 4 at a time; a command running past

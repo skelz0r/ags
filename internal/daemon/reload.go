@@ -82,7 +82,7 @@ func (d *Daemon) reload() {
 			lp.machine = d.machine
 			lp.sources = p.Sources
 		}
-		lp.signature = signature(append([]string{entry.Path + "/" + config.SharedFileName, entry.Path + "/" + config.LocalFileName}, lp.sources...)) + git
+		lp.signature = sig
 	}
 	for name := range d.projects {
 		if !seen[name] {
