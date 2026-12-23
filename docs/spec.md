@@ -612,8 +612,9 @@ commands and the TUI show its control and invisible characters the way
 an approval does (`<U+001B>`), the colors of an agent's output
 included, and whether or not the output is a terminal. In `ags show`,
 `ags doctor` and `ags run --dry-run`, the next lines of a field are
-indented under it; `ags feed` and `ags attention` fold it on one line.
-Only ags's own colors remain. `--json` keeps the text as written, and
+indented under it; `ags feed`, `ags attention`, the listings and a config
+error fold it on one line. Every space is drawn as an ordinary one, but in
+an approval. Only ags's own colors remain. `--json` keeps the text as written, and
 so does `ags seen`, whose keys a precheck reads back.
 
 - `ags add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]`,

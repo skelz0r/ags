@@ -270,7 +270,7 @@ func (a *App) snoozes(args []string) (result, error) {
 		}
 		for _, s := range active {
 			views = append(views, SnoozesView{Project: p, Job: j, Snooze: s})
-			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\t%s\n", p, j, s.Key, s.Until.Local().Format("2006-01-02 15:04"), s.AboveText(), s.Run, orDash(s.Reason))
+			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\t%s\n", p, j, oneLine(s.Key), s.Until.Local().Format("2006-01-02 15:04"), s.AboveText(), s.Run, orDash(oneLine(s.Reason)))
 		}
 	}
 	w.Flush()

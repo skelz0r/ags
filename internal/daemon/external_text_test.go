@@ -24,6 +24,12 @@ jobs:
     command: agent
     precheck: printf 'found \033[31mred\033[0m\r\n'
     prompt: "Handle {precheck.output}."
+  shown:
+    enabled: false
+    schedule: "0 9 * * *"
+    command: agent
+    precheck: "printf '\e[2J\r\nend'"
+    prompt: "First\e[2J\r\nSecond\r\n"
 `
 
 func runExternalText(t *testing.T) (*World, map[string]Run) {
@@ -39,7 +45,7 @@ func runExternalText(t *testing.T) (*World, map[string]Run) {
 	for _, r := range w.Runs() {
 		runs[r.Job] = r
 	}
-	if len(runs) != 3 {
+	if len(runs) != 4 {
 		t.Fatalf("expected one run per job, got %v", runs)
 	}
 	return w, runs
@@ -59,7 +65,7 @@ func TestNoTextCommandSendsAControlCharacterToTheTerminal(t *testing.T) {
 	for _, args := range [][]string{
 		{"show", runs["skips"].ID}, {"show", runs["errs"].ID}, {"show", runs["hands-off"].ID},
 		{"feed", "--no-follow", "--all"}, {"attention"}, {"doctor"}, {"runs"}, {"jobs"},
-		{"run", "proj/skips", "--dry-run"}, {"run", "proj/errs"},
+		{"run", "proj/skips", "--dry-run"}, {"run", "proj/shown", "--dry-run"}, {"run", "proj/errs"},
 	} {
 		res := w.CLI(args...)
 		expectNoControl(t, "ags "+strings.Join(args, " "), res.Stdout+res.Stderr)
@@ -161,5 +167,62 @@ func TestAConfigErrorCannotWriteMarkdownInTheInbox(t *testing.T) {
 	line, _, _ := strings.Cut(posts[0].Flags["--description"], "\n")
 	if !strings.Contains(line, "[open](https://example.com)") || !strings.HasPrefix(line, "`") || !strings.HasSuffix(line, "`") {
 		t.Fatalf("expected the error as inline code, got:\n%s", line)
+	}
+}
+
+func TestADryRunShowsEachHiddenCharacterOnce(t *testing.T) {
+	w := New(t)
+	w.SharedFile(externalText)
+	w.Register()
+
+	shown := w.MustCLI("run", "proj/shown", "--dry-run").Stdout
+	for _, want := range []string{"First<U+001B>[2J\nSecond\n", "precheck: printf '<U+001B>[2J\n  end'\n"} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("expected %q, got:\n%s", want, shown)
+		}
+	}
+}
+
+func TestAShownRunTellsHiddenCharactersFromTextThatImitatesThem(t *testing.T) {
+	w := New(t)
+	w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs:\n  watch:\n    schedule: \"0 9 * * *\"\n    precheck: printf 'caf\\351 <U+001B>\\n'; exit 1\n    prompt: Watch.\n")
+	w.Register()
+	w.CLI("run", "proj/watch")
+
+	shown := w.MustCLI("show", w.Runs()[0].ID).Stdout
+	if !strings.Contains(shown, "--- precheck\ncaf<0xE9> <U+003C>U+001B>\n") {
+		t.Fatalf("expected the invalid byte and the typed mark told apart, got:\n%s", shown)
+	}
+}
+
+func TestNoTextAddsALineToAListing(t *testing.T) {
+	w, run, handedOff := handedOffWatch(t)
+	w.Now = handedOff.Add(10 * time.Minute)
+	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "7d", "--reason", "noise\nproj/other forged")
+	w.MustCLI("report", run.ID, "--status", "blocked", "--summary", "stuck\nproj/other forged")
+
+	for _, args := range [][]string{{"snoozes"}, {"attention"}, {"feed", "--no-follow"}} {
+		res := w.CLI(args...)
+		if text := res.Stdout + res.Stderr; !strings.Contains(text, "forged") || strings.Contains(text, "\nproj/other forged") {
+			t.Fatalf("expected ags %s to keep the text on its own line, got:\n%s", args[0], text)
+		}
+	}
+}
+
+func TestAMutedSignalIsListedOnOneLine(t *testing.T) {
+	w, _, _ := unproductiveWatcher(t)
+	w.Now = At(22, 11, 0, 0)
+	w.MustCLI("action", "ags:proj:watch", "--label", "C’est normal pour ce job (unproductive)", "--reason", "weekend\nproj/other forged")
+
+	if listed := w.MustCLI("unmute", "--list").Stdout; !strings.Contains(listed, "(weekend proj/other forged)") {
+		t.Fatalf("expected the reason on the line of its signal, got:\n%s", listed)
+	}
+}
+
+func TestAgsSeenGivesTheKeysBackAsWritten(t *testing.T) {
+	w, _, handedOff := handedOffWatch(t)
+
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(24*time.Hour), "caf\u00a0e\u200b <U+0041>"); out != "caf\u00a0e\u200b <U+0041>\n" {
+		t.Fatalf("expected the key untouched, got %q", out)
 	}
 }
