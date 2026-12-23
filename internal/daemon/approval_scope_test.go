@@ -176,13 +176,18 @@ func TestAnOverrideLeftByItsSharedJobWaitsForOneApproval(t *testing.T) {
 			w.MustCLI(append([]string{"add", w.ProjectDir, "--name", "proj", "--accept-local"}, register...)...)
 			d := w.Daemon()
 			w.Tick(d, At(19, 9, 59, 30))
+			d.Wait()
 
 			w.SharedFile("version: 1\ntimezone: Europe/Paris\n")
 			w.TickEvery(d, At(19, 10, 0, 0), At(19, 10, 0, 30), 30*time.Second)
 			if got := lastStatus(w, "check"); got != "skipped (unapproved)" {
 				t.Fatalf("expected the override to wait instead of running without its precheck, got %s", got)
 			}
-			for _, post := range w.NavettePostsFor("ags:proj:check@approval") {
+			posts := w.NavettePostsFor("ags:proj:check@approval")
+			if len(posts) == 0 || !strings.Contains(posts[len(posts)-1].Flags["--description"], "no longer in .ags.yml") {
+				t.Fatalf("expected the inbox told, got %+v", posts)
+			}
+			for _, post := range posts {
 				if strings.Contains(strings.Join(post.Args, " "), "My own words") {
 					t.Fatalf("the local file must not be sent to the inbox, got %v", post.Args)
 				}
@@ -223,8 +228,6 @@ func TestALocalFileGitTrackedStaysRefusedUntilItIsRead(t *testing.T) {
 	if len(pending.Pending) != 1 || !strings.Contains(pending.Pending[0].Diff, "touch") {
 		t.Fatalf("expected the file shown, got %+v", pending)
 	}
-	w.LocalFile(localJobTouching(marker) + "\n")
-	w.LocalFile(localJobTouching(marker))
 	if res := w.CLI("approve", "proj", "--yes", "--fingerprints", strings.Repeat("0", 64)); res.Exit == 0 {
 		t.Fatal("another version than the one read must not be accepted")
 	}
@@ -276,5 +279,137 @@ func TestAddingAProjectWithALocalFileShowsItFirst(t *testing.T) {
 	w.MustCLI("remove", "proj")
 	if w.MustCLI("add", w.ProjectDir, "--name", "proj", "--accept-local", "--json"); !registered() {
 		t.Fatal("--accept-local registers without a terminal")
+	}
+}
+
+func TestANewSharedJobIsApprovedAtOnceOnlyWhenTheCommandHoldsAllOfIt(t *testing.T) {
+	added := []string{"new", "proj/fresh", "--schedule", "@daily"}
+	approved := func(w *World) bool {
+		var data struct {
+			Jobs []struct {
+				Name     string
+				Approved bool
+			}
+		}
+		w.MustCLI("jobs", "--json").Decode(t, &data)
+		for _, j := range data.Jobs {
+			if j.Name == "fresh" {
+				return j.Approved
+			}
+		}
+		t.Fatal("the job was not written")
+		return false
+	}
+	inline := append(added[:len(added):len(added)], "--prompt", "Mine.")
+
+	for _, c := range []struct {
+		name     string
+		shared   string
+		args     []string
+		approved bool
+	}{
+		{"nothing else in it", everyMinute, inline, true},
+		{"a preprompt already approved", withPreprompt("Be brief.") + "jobs:\n  known:\n    schedule: \"@daily\"\n    prompt: A.\n", inline, true},
+		{"a preprompt never approved", withPreprompt("Be brief."), inline, false},
+		{"a prompt file", everyMinute, append(added[:len(added):len(added)], "--prompt-file", "fresh.md"), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, answer := range []string{"", "y\n", "n\n"} {
+				w := New(t)
+				w.Write("fresh.md", "From the repository.")
+				w.SharedFile(c.shared)
+				w.Register()
+				if answer == "" {
+					w.MustCLI(c.args...)
+				} else {
+					w.CLIAnswering(answer, c.args...)
+				}
+				if want := c.approved || answer == "y\n"; approved(w) != want {
+					t.Fatalf("answer %q: expected approved=%v", answer, want)
+				}
+			}
+		})
+	}
+}
+
+func TestMyOwnEditsLeaveThePrepromptUnderReviewUnchanged(t *testing.T) {
+	w := New(t)
+	w.SharedFile(withPreprompt("Be brief."))
+	w.LocalFile(mineEveryMinute)
+	w.MustCLI("add", w.ProjectDir, "--name", "proj", "--accept-local")
+	var pending struct {
+		Pending []struct{ Fingerprint string } `json:"pending"`
+	}
+	w.CLI("approve", "proj", "--json").Decode(t, &pending)
+	w.LocalFile(strings.Replace(mineEveryMinute, "Mine.", "Mine, reworded.", 1))
+	w.MustCLI("approve", "proj", "--yes", "--fingerprints", pending.Pending[0].Fingerprint)
+	w.MustCLI("run", "proj/mine")
+}
+
+func TestAPrepromptThatIsNotUTF8StaysApproved(t *testing.T) {
+	w := New(t)
+	w.Write("pre.txt", "R\xe9ponds en fran\xe7ais.\n")
+	w.SharedFile("version: 1\npreprompt_file: pre.txt\n")
+	w.LocalFile(mineEveryMinute)
+	w.MustCLI("add", w.ProjectDir, "--name", "proj", "--accept-local")
+	if res := w.CLI("run", "proj/mine"); res.Exit == 0 {
+		t.Fatal("expected the job to wait for the approval of the preprompt")
+	}
+	w.MustCLI("approve", "proj", "--yes")
+	w.MustCLI("run", "proj/mine")
+}
+
+func TestAnOverrideApprovedWhileTheConfigIsInvalidIsNotAskedAgain(t *testing.T) {
+	w := New(t)
+	w.SharedFile(checkJob("* * * * *", "Check.", "exit 1"))
+	override := "jobs:\n  check:\n    schedule: \"* * * * *\"\n    prompt: My own words.\n"
+	w.LocalFile(override)
+	w.Register()
+	d := w.Daemon()
+	w.Tick(d, At(19, 9, 58, 30))
+	w.SharedFile("version: 1\n")
+	if res := w.CLI("run", "proj/check"); res.Exit == 0 {
+		t.Fatal("expected the override left alone to wait for approval")
+	}
+	w.MustCLI("approve", "proj", "--yes")
+	w.LocalFile(override + "    shedule: typo\n")
+	w.Tick(d, At(19, 9, 59, 0))
+	w.LocalFile(override)
+	w.Tick(d, At(19, 9, 59, 30))
+	w.MustCLI("run", "proj/check")
+}
+
+func TestARecreatedJobIsNotifiedAgain(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+	w.MustCLI("delete", "proj/check", "--yes")
+	w.SharedFile(everyMinute)
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 2, 0), 30*time.Second)
+	if got := w.Notes.Count("unapproved"); got != 2 {
+		t.Fatalf("expected the job written again notified, got %d notification(s)", got)
+	}
+}
+
+func TestAnUnreadableStateStopsWhatDependsOnIt(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.LocalFile(mineEveryMinute)
+	w.Register()
+	w.Write(w.Paths.StateFile(), "{")
+	if res := w.CLI("validate", w.ProjectDir); res.Exit == 0 {
+		t.Fatalf("whether the local file was refused is unknown, got %s", res.Stdout)
+	}
+	if err := os.Remove(filepath.Join(w.ProjectDir, ".ags.local.yml")); err != nil {
+		t.Fatal(err)
+	}
+	if res := w.CLI("new", "proj/fresh", "--schedule", "@daily", "--prompt", "Mine."); res.Exit == 0 {
+		t.Fatal("expected ags new to fail")
+	}
+	shared, _ := os.ReadFile(filepath.Join(w.ProjectDir, ".ags.yml"))
+	if strings.Contains(string(shared), "fresh") {
+		t.Fatal("a failed ags new must write nothing")
 	}
 }

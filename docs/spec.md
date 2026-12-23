@@ -528,6 +528,10 @@ machine without you seeing it.
   `--accept-local`. `--approve` does not imply it. In the TUI too, `y` only
   counts once the end of the file was reached.
 - A shared job written by `ags new` is approved at once: you wrote it.
+  Not when it holds a text the command did not give, a project preprompt
+  that no approved job of the project carries or the content of
+  `--prompt-file`: the job is shown and the approval asked, and without a
+  terminal it waits for `ags approve`.
 - Local jobs and the local file need no approval: you wrote them. Hence
   a local file tracked by git is refused (see
   [Local config](#local-config-agslocalyml)). Two cases do:

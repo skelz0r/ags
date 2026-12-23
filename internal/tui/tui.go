@@ -439,7 +439,16 @@ func (m *model) jobsKey(key string) tea.Cmd {
 			if strings.HasPrefix(strings.ToLower(v[0]), "l") {
 				args = append(args, "--local")
 			}
-			return m.run("added "+v[1], args...)
+			return func() tea.Msg {
+				var job cli.JobView
+				if _, err := m.c.call(&job, args...); err != nil {
+					return doneMsg{err: err}
+				}
+				if !job.Approved {
+					return doneMsg{message: "added " + v[1] + ", waits for approval: select it, then A"}
+				}
+				return doneMsg{message: "added " + v[1]}
+			}
 		}}
 	case "e":
 		if j != nil {

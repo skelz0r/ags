@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -434,27 +435,61 @@ func (a *App) newJob(args []string) (result, error) {
 	if *local {
 		file = t.project.LocalFile
 	}
+	if err := a.readableState(); err != nil {
+		return result{}, err
+	}
 	p, err := a.writeEdit(t, file, config.AddJob(t.jobName, fields))
 	if err != nil {
 		return result{}, err
 	}
 	job := p.Job(t.jobName)
 	text := fmt.Sprintf("added %s to %s", job.Key(), file)
-	if !a.dispatched() {
-		store, err := a.store()
-		if err != nil {
-			return result{}, err
-		}
-		if err := approveJobs(store, []*config.Job{job}, a.Now()); err != nil {
-			return result{}, err
-		}
-		text += ", approved since you wrote it"
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
 	}
-	st := (*state.State)(nil)
-	if store, err := a.store(); err == nil {
-		st, _ = store.Read()
+	if *local && !a.dispatched() {
+		if err := store.Update(func(st *state.State) error {
+			st.ForgetApprovals(func(key string) bool { return key == job.Key() })
+			return nil
+		}); err != nil {
+			return result{}, err
+		}
+	}
+	st, err := store.Read()
+	if err != nil {
+		return result{}, err
+	}
+	if !st.Approved(job) {
+		written := (*promptFile == "" || *local) && prepromptApproved(st, p, job)
+		approve := written && !a.dispatched()
+		if !written && a.interactive() {
+			fmt.Fprintf(a.Stdout, "%s\n--- %s\n%s\n", text, job.Key(), a.wrap(diff.Visible(st.Review(job).After)))
+			approve = a.confirm("Not all of it comes from this command. Approve it?")
+			text = ""
+		}
+		switch {
+		case !approve:
+			text += "\nwaits for approval: ags approve " + job.Key()
+		case written:
+			text += ", approved since you wrote it"
+		default:
+			text += "approved " + job.Key()
+		}
+		if approve {
+			if err := approveJobs(store, []*config.Job{job}, a.Now()); err != nil {
+				return result{}, err
+			}
+			if st, err = store.Read(); err != nil {
+				return result{}, err
+			}
+		}
 	}
 	return result{data: jobView(job, st, a.Now(), 3, a.Getenv("HOME")), text: text}, nil
+}
+
+func prepromptApproved(st *state.State, p *config.Project, written *config.Job) bool {
+	return written.SharedPreprompt() == "" || slices.ContainsFunc(p.Jobs, func(j *config.Job) bool { return j != written && st.Approved(j) })
 }
 
 func (a *App) edit(args []string) (result, error) {
