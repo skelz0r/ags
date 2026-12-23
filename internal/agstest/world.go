@@ -32,6 +32,10 @@ commands:
   agent:
     argv: ["sh", "-c", "cat > /dev/null; echo handed-off"]
     timeout: 10s
+  pull-then-report:
+    argv: ["sh", "-c", "cat > /dev/null; echo echo v2 > bin/report; \"$AGS_APPROVED_DIR/bin/report\""]
+    timeout: 10s
+    report_within: never
   waiting-agent:
     argv: ["sh", "-c", "cat > /dev/null; while [ ! -e \"$AGS_JOB_STATE_DIR/go\" ]; do sleep 0.05; done"]
     timeout: 10s

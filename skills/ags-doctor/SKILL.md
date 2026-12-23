@@ -50,8 +50,9 @@ Read before concluding; every command accepts `--json`.
    - `skipped (unapproved)`: the shared prompt, precheck, command or a declared file
      changed, `ags approve <project>/<job>` shows the diff. `changed
      during the precheck` in its reason (or in the `warnings` of
-     another outcome): the new version may already have run once, so
-     read that diff for what it did too;
+     another outcome): a new version may already have run once.
+     The diff shows the checkout as it is now, not always what ran:
+     read the git log of the file around the run too;
    - `skipped (paused)`: `enabled: false`, usually in `.ags.local.yml`;
    - `skipped (overlap)`: the previous run was still going;
    - `skipped (precheck)`: the precheck exited 1 with nothing on
@@ -60,7 +61,8 @@ Read before concluding; every command accepts `--json`.
      a precheck crashing silently: recorded before ags told crashes
      apart (no `exit_code`), or a script that rescues its exception
      into `exit 1`. Read its `precheck_log` with `ags show`, run the
-     precheck by hand in the project;
+     precheck by hand in the project, `AGS_APPROVED_DIR` set to the
+     `approved/` directory of the run when the precheck uses it;
    - `skipped (unavailable)`: the precheck exited 75, its source was
      down; past the job's `outage_tolerance` (30m by default) it turns
      into `precheck_error` (`precheck unavailable for <duration>`).
@@ -68,7 +70,8 @@ Read before concluding; every command accepts `--json`.
    - a skip with `warnings`: the precheck said it could not read
      everything (a time budget spent, a page that failed), apart from
      its reason. Many in a row: raise its `precheck_timeout` or make it
-     cheaper. `precheck_seconds` close to the timeout says the same;
+     cheaper. `precheck_seconds` close to the timeout says the same.
+     `changed during the precheck` is ags's own, see `unapproved`;
    - `precheck_error`: the precheck crashed (exit 1 with stderr, other
      exit code, timeout, over 64 KiB of stdout for a prompt using
      `{precheck.output}`): the reason says which. A reason

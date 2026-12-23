@@ -44,6 +44,7 @@ const (
 	TriggerManual   = "manual"
 
 	StagedStateDirName = "staged-state"
+	ApprovedDirName    = "approved"
 	StagedPromoted     = "promoted"
 	StagedDiscarded    = "discarded"
 
@@ -172,6 +173,10 @@ func (s *Store) RunDir(r *Run) string {
 
 func (s *Store) StagedStateDir(r *Run) string {
 	return filepath.Join(s.RunDir(r), StagedStateDirName)
+}
+
+func (s *Store) ApprovedDir(r *Run) string {
+	return filepath.Join(s.RunDir(r), ApprovedDirName)
 }
 
 func (s *Store) JobStateDir(r *Run) string {
