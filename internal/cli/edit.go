@@ -115,6 +115,7 @@ type approvalView struct {
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
 	Fingerprint string `json:"fingerprint"`
+	LocalText   string `json:"local_text,omitempty"`
 }
 
 func (a *App) approve(args []string) (result, error) {
@@ -142,7 +143,7 @@ func (a *App) approve(args []string) (result, error) {
 	}
 	var pending []*config.Job
 	views := []approvalView{}
-	var b strings.Builder
+	var b, summary strings.Builder
 	bold, added, removed := plain, plain, plain
 	if a.colorOutput() {
 		bold, added, removed = sgr("1"), sgr("32"), sgr("31")
@@ -153,11 +154,11 @@ func (a *App) approve(args []string) (result, error) {
 		}
 		pending = append(pending, j)
 		previous, seen := st.Approvals[j.Key()]
-		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint}
+		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint, LocalText: diff.Visible(j.LocalText())}
 		if seen {
-			v.Diff = diff.Lines(previous.Text, j.ApprovalText)
+			v.Diff = diff.ApprovalLines(previous.Text, j.ApprovalText)
 		} else {
-			v.Diff = diff.Lines("", j.ApprovalText)
+			v.Diff = diff.ApprovalLines("", j.ApprovalText)
 		}
 		views = append(views, v)
 		head := "--- " + j.Key()
@@ -165,10 +166,14 @@ func (a *App) approve(args []string) (result, error) {
 			head += " (never approved)"
 		}
 		b.WriteString(bold(head) + "\n")
-		for _, l := range diff.Style(v.Diff, added, removed) {
+		for _, l := range diff.Style(a.wrap(v.Diff), added, removed) {
 			b.WriteString(l + "\n")
 		}
+		if v.LocalText != "" {
+			b.WriteString(a.wrap(v.LocalText))
+		}
 		b.WriteString("\n")
+		summary.WriteString(reviewSummary(j, a.wrap(v.Diff+v.LocalText)))
 	}
 	if len(pending) == 0 {
 		return result{data: map[string]any{"approved": []string{}, "pending": views}, text: "nothing to approve"}, nil
@@ -177,6 +182,11 @@ func (a *App) approve(args []string) (result, error) {
 		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
 	}
 	if *reviewed != "" {
+		for _, f := range strings.Split(*reviewed, ",") {
+			if len(f) < config.PinnedFingerprint {
+				return result{}, usageError("--fingerprints: %q is too short, pass at least %d characters of each fingerprint", f, config.PinnedFingerprint)
+			}
+		}
 		var current []string
 		for _, v := range views {
 			current = append(current, v.Fingerprint)
@@ -189,7 +199,7 @@ func (a *App) approve(args []string) (result, error) {
 		if a.json || !a.IsTTY {
 			return result{}, &Error{Code: CodeUsage, Message: fmt.Sprintf("%d job(s) to approve: review the diff and pass --yes", len(pending)), exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
 		}
-		fmt.Fprint(a.Stdout, b.String())
+		fmt.Fprint(a.Stdout, b.String()+summary.String())
 		if !a.confirm(fmt.Sprintf("Approve %d job(s)?", len(pending))) {
 			return result{}, failure(CodeError, "not approved")
 		}
@@ -206,10 +216,22 @@ func (a *App) approve(args []string) (result, error) {
 	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
 }
 
-const (
-	minFingerprintPrefix = 12
-	dispatchedSession    = "NAVETTE_DISPATCHED"
-)
+func reviewSummary(j *config.Job, shown string) string {
+	precheck := "no precheck"
+	if j.Precheck != "" {
+		precheck = "a precheck of " + countLines(strings.TrimRight(j.Precheck, "\n"))
+	}
+	return fmt.Sprintf("%s: %s to review above, with %s\n", j.Key(), countLines(strings.TrimRight(shown, "\n")), precheck)
+}
+
+func countLines(text string) string {
+	if n := strings.Count(text, "\n") + 1; n > 1 {
+		return fmt.Sprintf("%d lines", n)
+	}
+	return "1 line"
+}
+
+const dispatchedSession = "NAVETTE_DISPATCHED"
 
 func (a *App) dispatched() bool {
 	return a.Getenv(dispatchedSession) != ""
@@ -220,7 +242,7 @@ func sameFingerprints(current, reviewed []string) bool {
 		return false
 	}
 	for i, fingerprint := range current {
-		if len(reviewed[i]) < minFingerprintPrefix || !strings.HasPrefix(fingerprint, reviewed[i]) {
+		if !strings.HasPrefix(fingerprint, reviewed[i]) {
 			return false
 		}
 	}

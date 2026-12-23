@@ -18,6 +18,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const PinnedFingerprint = 32
+
 const (
 	SharedFileName = ".ags.yml"
 	LocalFileName  = ".ags.local.yml"
@@ -614,13 +616,51 @@ func (l Loader) approvalText(p *Project, shared *rawJob) (string, error) {
 		command = "(default)"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "command: %s\n", command)
-	fmt.Fprintf(&b, "precheck: %s\n", shared.Fields["precheck"].Value)
+	b.WriteString(section("command", command))
+	b.WriteString(section("precheck", shared.Fields["precheck"].Value))
 	b.WriteString("project preprompt:\n")
 	b.WriteString(indentBlock(p.Preprompt))
 	b.WriteString("prompt:\n")
 	b.WriteString(indentBlock(prompt))
 	return b.String(), nil
+}
+
+func section(name, value string) string {
+	if strings.Contains(strings.TrimSuffix(value, "\n"), "\n") {
+		return name + ":\n  " + strings.ReplaceAll(value, "\n", "\n  ") + "\n"
+	}
+	return name + ": " + value + "\n"
+}
+
+func (j *Job) ApprovedFieldsReplaced() []string {
+	var names []string
+	for _, name := range j.LocalOverrides {
+		switch name {
+		case "command", "precheck", "prompt":
+			names = append(names, name)
+		case "prompt_file":
+			names = append(names, "prompt")
+		}
+	}
+	return names
+}
+
+func (j *Job) LocalText() string {
+	var b strings.Builder
+	for _, name := range j.ApprovedFieldsReplaced() {
+		switch name {
+		case "command":
+			b.WriteString(section(name, j.CommandName))
+		case "precheck":
+			b.WriteString(section(name, j.Precheck))
+		case "prompt":
+			b.WriteString("prompt:\n" + indentBlock(j.Prompt))
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return LocalFileName + " replaces this on your machine, without approval:\n" + indentBlock(b.String())
 }
 
 func indentBlock(text string) string {

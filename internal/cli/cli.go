@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/notify"
 	"github.com/skelz0r/ags/internal/paths"
 	"github.com/skelz0r/ags/internal/runner"
@@ -44,6 +45,7 @@ type App struct {
 	Stderr   io.Writer
 	Now      func() time.Time
 	IsTTY    bool
+	Width    func() int
 	Notifier runner.Notifier
 	OpenTUI  func(*App) error
 	Exe      func() (string, error)
@@ -136,6 +138,7 @@ func Main(args []string, openTUI func(*App) error) int {
 		Stderr:  os.Stderr,
 		Now:     time.Now,
 		IsTTY:   isTerminal(os.Stdin) && isTerminal(os.Stdout),
+		Width:   func() int { return terminalWidth(os.Stdout.Fd()) },
 		Exe:     os.Executable,
 		OpenTUI: openTUI,
 	}
@@ -362,6 +365,13 @@ func (a *App) resolve(spec string, needJob bool) (*target, error) {
 		}
 	}
 	return t, nil
+}
+
+func (a *App) wrap(text string) string {
+	if a.Width == nil || a.json {
+		return text
+	}
+	return diff.Wrap(text, a.Width())
 }
 
 func isTerminal(f *os.File) bool {

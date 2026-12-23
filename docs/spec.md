@@ -430,9 +430,30 @@ machine without you seeing it.
 - What is shown to be approved hides nothing, in the CLI (`ags add` and
   `--json` included), the TUI and the inbox: control characters other
   than tab and newline, characters that reverse the writing direction,
-  invisible ones and bytes that are not UTF-8 appear as `<U+001B>` or
-  `<0x9B>`, and the TUI wraps long lines (`↪`) instead of cutting them.
-  The fingerprint covers the text as written, not as shown.
+  invisible ones, those drawn as a blank (every space but the ordinary
+  one, the no-break spaces of French typography included) and bytes that
+  are not UTF-8 appear as `<U+001B>` or `<0x9B>`. The one selector left
+  as written is U+FE0F after a symbol it turns into an emoji, and a text
+  that already reads `<U+` or `<0x` gets its `<` written `<U+003C>`, as
+  the mark of a wrapped line (`↪`) gets its own. The
+  TUI, `ags add` and `ags approve` wrap long lines to the window, with a
+  mark (`↪`). The fingerprint covers the text as written, not as shown.
+- Every line of a precheck, a prompt or a file is indented under its
+  header, a precheck of one line excepted, which follows it: no content
+  can pass for a header or for another job. The diff compares each part
+  of the job with itself: a line moved from the prompt to the precheck
+  shows as removed and added. A text approved in an earlier layout that
+  leaves its parts ambiguous is shown whole, removed then added.
+- Before their question, `ags add` and `ags approve` repeat for each job
+  how many lines there are to review above and the length of the precheck
+  that runs, since the start may have scrolled away. The TUI says how
+  many lines and jobs are left below, and takes `y` only once the end of
+  the diff was reached, in a window of 5 rows and 8 columns
+  at least.
+- When the local file replaces the command, the precheck or the prompt,
+  what replaces it is shown after the diff (`local_text` in `--json`).
+  The inbox item names the replaced fields only: local content is not
+  sent out. It still needs no approval.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.
@@ -461,7 +482,8 @@ machine without you seeing it.
   command, origin (shared or local), next run, last run and its status,
   paused and approval state. `n` new job, `e` edit (opens `$EDITOR` on the file at
   the job's line), `d` delete (with confirmation), `p` pause / resume,
-  `r` run now, `A` approve (shows the diff), `enter` runs of the job.
+  `r` run now, `A` approve (shows the diff: `space` / `pgdown` and
+  `pgup` move by a page), `enter` runs of the job.
 - **All jobs**: the same screen for every registered project at once,
   with a project column first, in the order of `ags jobs` (projects by
   name, then the order of their files), and the errors and warnings of
@@ -627,7 +649,7 @@ usage.
   the diff of unapproved jobs and approve them. `--fingerprints` (given
   by the `pending` list of a previous call) refuses if the content
   changed since it was reviewed; the TUI always passes it. Each one may
-  be a prefix of at least 12 characters, as the inbox's approval
+  be a prefix of at least 32 characters, as the inbox's approval
   option shows it. Under `NAVETTE_DISPATCHED` (a session navette
   started for an inbox action) `--yes` without `--fingerprints` is
   refused: such a session approves only the version of its click.
@@ -1130,7 +1152,7 @@ last 24 h:
     so (with the reason, or the date of the reminder). A `silent_skip`
     whose precheck comes from the shared `.ags.yml` (not overridden in
     `.ags.local.yml`) and has a mechanical fix gets that fix as a
-    `diff` block and a first option « Approuver ce diff (<first 12
+    `diff` block and a first option « Approuver ce diff (<first 32
     characters of the fingerprint>) » (`fix`): `ags action` writes
     the fixed precheck to `.ags.yml`, approves the new version when
     the old one was approved (the user approved that very diff), holds
@@ -1186,15 +1208,15 @@ last 24 h:
     that `ags approve <project>/<job>` shows the diff and approves it,
     followed by that diff in a `diff` code block, which navette folds
     and colours: the lines changed since the last approval with three
-    lines of context, in hunks headed `@@ -a,b +c,d @@`, the whole job
-    as added lines the first time. The fence is longer than any
+    lines of context, in hunks headed `@@ -a,b +c,d @@ <part of the
+    job>`, the whole job as added lines the first time. The fence is longer than any
     backtick run of the diff; past 20,000 characters the diff is cut at
     a line boundary and a note points to `ags approve` for the rest.
     It ends with what the inbox offers, in French: the item is posted
     with `--target dispatch:<project directory>`, so a click or a free
     text starts a fresh agent session in the project (navette's
     dispatch deliverer), and two `--option`s: « Approuver ce diff
-    (<first 12 characters of the fingerprint>) », which approves that
+    (<first 32 characters of the fingerprint>) », which approves that
     version, and « Itérer », whose session changes the prompt, precheck,
     command or approved files from the free text, which brings the item
     back with the new diff. The description names no fingerprint. A

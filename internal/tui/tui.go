@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -62,6 +63,7 @@ type model struct {
 	runsJob   string
 	detail    []string
 	approve   []pendingApproval
+	reviewed  bool
 	target    string
 	cursor    map[screen]int
 	scroll    int
@@ -183,18 +185,37 @@ func (m *model) back() {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.handle(msg)
+	if m.screen == screenApprove {
+		lines, _ := m.approvalLines()
+		m.clampScroll(len(lines))
+		if !m.fits() {
+			m.scroll = 0
+		}
+		m.reviewed = m.reviewed || m.fits() && m.scroll+m.page() >= len(lines)
+	}
+	return m, cmd
+}
+
+func (m *model) handle(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		if m.screen == screenApprove {
+			m.message = ""
+			if msg.Width != m.width {
+				m.scroll = 0
+			}
+		}
 		m.width, m.height = msg.Width, msg.Height
-		return m, nil
+		return nil
 	case tickMsg:
 		if m.prompt == nil && m.confirm == nil {
 			m.reload()
 		}
-		return m, tick()
+		return tick()
 	case refreshMsg:
 		m.reload()
-		return m, nil
+		return nil
 	case doneMsg:
 		if msg.err != nil {
 			m.fail(msg.err)
@@ -202,26 +223,29 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.info("%s", msg.message)
 		}
 		m.reload()
-		return m, nil
+		return nil
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
-			return m, tea.Quit
+			return tea.Quit
 		}
 		if m.prompt != nil {
-			return m, m.updatePrompt(msg)
+			return m.updatePrompt(msg)
 		}
 		if m.confirm != nil {
 			c := m.confirm
 			m.confirm = nil
 			if msg.String() == "y" {
-				return m, c.yes()
+				return c.yes()
 			}
 			m.info("cancelled")
-			return m, nil
+			return nil
 		}
-		return m, m.updateKey(msg.String())
+		if m.screen == screenApprove {
+			m.message = ""
+		}
+		return m.updateKey(msg.String())
 	}
-	return m, nil
+	return nil
 }
 
 func (m *model) updatePrompt(msg tea.KeyMsg) tea.Cmd {
@@ -299,6 +323,16 @@ func (m *model) updateKey(key string) tea.Cmd {
 			m.clamp()
 		}
 		return nil
+	case "pgdown", " ":
+		if m.screen == screenDetail || m.screen == screenApprove {
+			m.scroll += max(1, m.page()-1)
+		}
+		return nil
+	case "pgup":
+		if m.screen == screenDetail || m.screen == screenApprove {
+			m.scroll = max(0, m.scroll-max(1, m.page()-1))
+		}
+		return nil
 	case "R":
 		m.push(screenRuns)
 		m.runsJob = ""
@@ -324,6 +358,14 @@ func (m *model) updateKey(key string) tea.Cmd {
 		}
 	case screenApprove:
 		if key == "y" {
+			if !m.reviewed {
+				if m.fits() {
+					m.fail(errors.New("not approved: scroll to the end first (space, down)"))
+				} else {
+					m.fail(errors.New("not approved: enlarge the window"))
+				}
+				return nil
+			}
 			target := m.target
 			var reviewed []string
 			for _, p := range m.approve {
@@ -428,7 +470,7 @@ func (m *model) review(target string) tea.Cmd {
 		m.info("nothing to approve")
 		return nil
 	}
-	m.approve, m.target = pending, target
+	m.approve, m.target, m.reviewed = pending, target, false
 	m.push(screenApprove)
 	return nil
 }
@@ -500,28 +542,63 @@ func (m *model) body() string {
 	case screenDetail:
 		return m.scrolled(titleStyle.Render("Run")+"\n", m.detail)
 	case screenApprove:
-		var lines []string
-		for _, p := range m.approve {
-			head := "--- " + p.Job
-			if p.First {
-				head += " (never approved)"
-			}
-			lines = append(lines, titleStyle.Render(head))
-			lines = append(lines, diff.Style(diff.Wrap(p.Diff, m.width), render(okStyle), render(errorStyle))...)
-		}
-		return m.scrolled(titleStyle.Render("Approve "+m.target)+dimStyle.Render("  y approve all, esc cancel")+"\n", lines)
+		lines, heads := m.approvalLines()
+		return m.scrolled(titleStyle.Render("Approve "+m.target)+dimStyle.Render("  y approve all, esc cancel")+"\n", lines) + "\n" + m.below(len(lines), heads)
 	case screenProjects:
 		return m.projectsView()
 	}
 	return m.attentionView()
 }
 
-func (m *model) scrolled(header string, lines []string) string {
-	visible := max(1, m.height-4)
-	if m.scroll > max(0, len(lines)-visible) {
-		m.scroll = max(0, len(lines)-visible)
+func (m *model) approvalLines() (lines []string, heads []int) {
+	for _, p := range m.approve {
+		head := "--- " + p.Job
+		if p.First {
+			head += " (never approved)"
+		}
+		heads = append(heads, len(lines))
+		for _, l := range strings.Split(strings.TrimRight(diff.Wrap(head, m.width), "\n"), "\n") {
+			lines = append(lines, titleStyle.Render(l))
+		}
+		lines = append(lines, diff.Style(diff.Wrap(p.Diff, m.width), render(okStyle), render(errorStyle))...)
+		if p.LocalText != "" {
+			for _, l := range strings.Split(strings.TrimRight(diff.Wrap(p.LocalText, m.width), "\n"), "\n") {
+				lines = append(lines, warnStyle.Render(l))
+			}
+		}
 	}
-	end := min(len(lines), m.scroll+visible)
+	return lines, heads
+}
+
+func (m *model) below(lines int, heads []int) string {
+	end := m.scroll + m.page()
+	if end >= lines {
+		return dimStyle.Render("end of the diff")
+	}
+	text := fmt.Sprintf("↓ %d more line(s)", lines-end)
+	jobs := 0
+	for _, head := range heads {
+		if head >= end {
+			jobs++
+		}
+	}
+	if jobs > 0 {
+		text += fmt.Sprintf(", %d more job(s)", jobs)
+	}
+	return warnStyle.Render(text + " below: space, down")
+}
+
+func (m *model) page() int { return max(1, m.height-4) }
+
+func (m *model) fits() bool { return m.height > 4 && m.width >= diff.MinWrapWidth }
+
+func (m *model) clampScroll(lines int) {
+	m.scroll = min(m.scroll, max(0, lines-m.page()))
+}
+
+func (m *model) scrolled(header string, lines []string) string {
+	m.clampScroll(len(lines))
+	end := min(len(lines), m.scroll+m.page())
 	return header + strings.Join(lines[m.scroll:end], "\n")
 }
 

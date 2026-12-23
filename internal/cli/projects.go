@@ -93,9 +93,13 @@ func (a *App) add(args []string) (result, error) {
 	}
 	approved := []string{}
 	if len(pending) > 0 && !*approve && !a.json && a.IsTTY && !a.dispatched() {
+		var summary strings.Builder
 		for _, j := range pending {
-			fmt.Fprintf(a.Stdout, "--- %s\n%s\n", j.Key(), diff.Visible(j.ApprovalText))
+			text := a.wrap(diff.Visible(j.ApprovalText + j.LocalText()))
+			fmt.Fprintf(a.Stdout, "--- %s\n%s\n", j.Key(), text)
+			summary.WriteString(reviewSummary(j, text))
 		}
+		fmt.Fprint(a.Stdout, summary.String())
 		*approve = a.confirm(fmt.Sprintf("Approve these %d shared job(s)?", len(pending)))
 	}
 	if *approve {

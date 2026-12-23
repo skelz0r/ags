@@ -10,16 +10,26 @@ type line struct {
 	text   string
 }
 
-func Lines(before, after string) string {
+func ApprovalLines(before, after string) string {
+	lines, _ := compareApprovals(before, after)
 	var out strings.Builder
-	for _, l := range compare(before, after) {
+	for _, l := range lines {
 		out.WriteString(l.prefix + Visible(l.text) + "\n")
 	}
 	return out.String()
 }
 
+func ApprovalHunks(before, after string, context int) string {
+	lines, sections := compareApprovals(before, after)
+	return hunks(lines, sections, context)
+}
+
 func Hunks(before, after string, context int) string {
-	lines := compare(before, after)
+	lines := compare(split(before), split(after))
+	return hunks(lines, make([]string, len(lines)), context)
+}
+
+func hunks(lines []line, sections []string, context int) string {
 	keep := make([]bool, len(lines))
 	for i, l := range lines {
 		if l.prefix == unchanged {
@@ -45,7 +55,8 @@ func Hunks(before, after string, context int) string {
 		for _, l := range lines[i:end] {
 			oldCount, newCount = advance(l, oldCount, newCount)
 		}
-		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", oldLine, oldCount, newLine, newCount)
+		head := fmt.Sprintf("@@ -%d,%d +%d,%d @@ %s", oldLine, oldCount, newLine, newCount, Visible(sections[i]))
+		out.WriteString(strings.TrimRight(head, " ") + "\n")
 		for _, l := range lines[i:end] {
 			out.WriteString(l.prefix + Visible(l.text) + "\n")
 			oldLine, newLine = advance(l, oldLine, newLine)
@@ -73,9 +84,7 @@ func advance(l line, oldLine, newLine int) (int, int) {
 
 const maxCompared = 4_000_000
 
-func compare(before, after string) []line {
-	a := split(before)
-	b := split(after)
+func compare(a, b []string) []line {
 	start := 0
 	for start < min(len(a), len(b)) && a[start] == b[start] {
 		start++

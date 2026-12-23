@@ -331,7 +331,7 @@ func approvalCondition(st *state.State, p *config.Project, j *config.Job, on fun
 	item.Description, complete = approvalDescription(st, j)
 	var actions []state.NavetteAction
 	item.Target, item.Options, actions = approvalActions(p, j, complete)
-	return navetteCondition{event: eventUnapproved, item: item, sig: eventUnapproved + ":" + j.Fingerprint, actions: actions}, true
+	return navetteCondition{event: eventUnapproved, item: item, sig: strings.Join(append([]string{eventUnapproved, j.Fingerprint}, j.ApprovedFieldsReplaced()...), ":"), actions: actions}, true
 }
 
 func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job, now time.Time, on func(string) bool) (navetteCondition, bool) {
@@ -455,7 +455,6 @@ const dispatchedHint = "Session lancée par une option de cet item : charge le s
 const (
 	approveOptionPrefix = "Approuver ce diff"
 	iterateOption       = "Itérer"
-	pinnedFingerprint   = 12
 	dispatchDirMax      = 180
 )
 
@@ -485,7 +484,7 @@ func dispatchActions(p *config.Project, actions []state.NavetteAction) (string, 
 }
 
 func pinned(j *config.Job) string {
-	return j.Fingerprint[:min(pinnedFingerprint, len(j.Fingerprint))]
+	return j.Fingerprint[:config.PinnedFingerprint]
 }
 
 func dispatchable(dir string) bool {
@@ -501,7 +500,10 @@ func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 	} else {
 		b.WriteString("Never approved, it does not run meanwhile: " + approve + " shows the diff and approves it.")
 	}
-	hunks := diff.Hunks(previous.Text, j.ApprovalText, approvalContext)
+	if replaced := j.ApprovedFieldsReplaced(); len(replaced) > 0 {
+		fmt.Fprintf(&b, "\n\n`%s` replaces its `%s` on this Mac, so what runs is not all in this diff: %s shows it.", config.LocalFileName, strings.Join(replaced, "`, `"), approve)
+	}
+	hunks := diff.ApprovalHunks(previous.Text, j.ApprovalText, approvalContext)
 	truncated := len(hunks) > approvalDiffMax
 	if truncated {
 		hunks = hunks[:strings.LastIndex(hunks[:approvalDiffMax], "\n")+1]

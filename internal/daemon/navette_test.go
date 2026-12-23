@@ -537,7 +537,7 @@ func TestAJobWaitingForApprovalCanBeApprovedOrIteratedFromTheInboxInASessionOfIt
 	}
 	fingerprint := pinnedFingerprint(t, post)
 	options := optionsOf(post)
-	if len(options) != 2 || len(fingerprint) != 12 || options[1] != "Itérer" {
+	if len(options) != 2 || len(fingerprint) != 32 || options[1] != "Itérer" {
 		t.Fatalf("expected to approve exactly the version shown, or iterate on it, got %v", options)
 	}
 	if post.Bridge != "unset" || post.Pane != "unset" {
@@ -603,10 +603,10 @@ func TestASessionStartedFromTheInboxApprovesOnlyThroughThePinnedFingerprint(t *t
 	if res := w.CLI("approve", "proj/check", "--yes"); res.Exit == 0 {
 		t.Fatalf("a session started from the inbox must not approve without the fingerprint of its click, got %s", res.Stdout)
 	}
-	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint[:6]); res.Exit == 0 {
+	if res := w.CLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint[:31]); res.Exit == 0 || !strings.Contains(res.Stderr, "at least 32 characters") {
 		t.Fatalf("a prefix shorter than the one the item shows pins nothing and must be refused, got %s", res.Stdout)
 	}
-	w.MustCLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint[:12])
+	w.MustCLI("approve", "proj/check", "--yes", "--fingerprints", fingerprint[:32])
 }
 
 func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
@@ -627,7 +627,7 @@ func TestAnApprovalWithATruncatedDiffIsOnlyOfferedToIterate(t *testing.T) {
 		} `json:"pending"`
 	}
 	w.CLI("approve", "proj", "--json").Decode(t, &pending)
-	forged := "Approuver ce diff (" + pending.Pending[0].Fingerprint[:12] + ")"
+	forged := "Approuver ce diff (" + pending.Pending[0].Fingerprint[:32] + ")"
 	if res := w.CLI("action", "ags:proj:check@approval", "--label", forged); res.Exit == 0 || !strings.Contains(res.Stderr+res.Stdout, "nothing run") {
 		t.Fatalf("a well-formed approval label ags never offered must approve nothing, got %s", res.Stdout)
 	}
