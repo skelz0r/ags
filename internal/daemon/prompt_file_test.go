@@ -97,3 +97,22 @@ func TestAPromptLinkedInsideTheProjectOrNamedByTheLocalFileIsAccepted(t *testing
 		t.Fatalf("expected both jobs to run, got %v", got)
 	}
 }
+
+func TestAPromptStartingWithADashNeverReadsAsAnOptionOfItsCommand(t *testing.T) {
+	w := New(t)
+	w.Write(w.Paths.MachineConfig(), strings.Replace(MachineConfig, "preprompt: Machine preprompt.\n", "", 1))
+	w.SharedFile(`version: 1
+jobs:
+  triage:
+    schedule: "0 9 * * *"
+    command: prompt-arg
+    precheck: echo "--model=other title of an issue"
+    prompt: "{precheck.output}"
+`)
+	w.Register()
+	w.MustCLI("run", "proj/triage")
+	argv, _ := w.Show(w.Runs()[0].ID)["argv"].([]any)
+	if last := argv[len(argv)-1].(string); !strings.HasPrefix(last, "\n--model=other title") {
+		t.Fatalf("expected the prompt kept whole but not starting with a dash, got %q", last)
+	}
+}

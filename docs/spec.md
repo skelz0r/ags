@@ -153,7 +153,7 @@ Command fields:
 |---|---|---|
 | `argv` | required | program and arguments; `~` expanded; placeholders `{project.path}`, `{project.name}`, `{job.name}`, `{run.id}`, `{run.scheduled_for}` |
 | `stdin` | `prompt` | `prompt` (the rendered prompt on stdin) or `none` |
-| `prompt_arg` | `false` | `true`: the prompt is substituted where `{prompt}` appears in `argv`, and `stdin` defaults to `none` |
+| `prompt_arg` | `false` | `true`: the prompt is substituted where `{prompt}` appears in `argv`, and `stdin` defaults to `none`; put `--` before it when the program takes one, so that no prompt reads as an option. An argument that starts with a prompt starting with `-` gets a newline before it |
 | `cwd` | project path | working directory |
 | `env` | `{}` | extra environment |
 | `timeout` | `5m` | the process is killed (SIGTERM then SIGKILL on its group) past it |
