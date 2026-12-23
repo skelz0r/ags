@@ -81,3 +81,15 @@ func Abbreviate(path, home string) string {
 	}
 	return path
 }
+
+func AbsoluteOnly(searchPath string) (string, []string) {
+	dirs, relative := []string{}, []string{}
+	for _, dir := range filepath.SplitList(searchPath) {
+		if filepath.IsAbs(dir) {
+			dirs = append(dirs, dir)
+		} else {
+			relative = append(relative, dir)
+		}
+	}
+	return strings.Join(dirs, string(os.PathListSeparator)), relative
+}

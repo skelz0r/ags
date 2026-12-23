@@ -60,9 +60,17 @@ Read before concluding; every command accepts `--json`.
      or skips taking much longer than the job's usual precheck, can be
      a precheck crashing silently: recorded before ags told crashes
      apart (no `exit_code`), or a script that rescues its exception
-     into `exit 1`. Read its `precheck_log` with `ags show`, run the
-     precheck by hand in the project, `AGS_APPROVED_DIR` set to the
-     `approved/` directory of the run when the precheck uses it;
+     into `exit 1`. Read its `precheck_log` with `ags show`, then run
+     the precheck by hand in the project, `AGS_APPROVED_DIR` set to the
+     `approved/` directory of the run when the precheck uses it, only
+     if step 2 shows the job `approved`: by hand nothing checks it.
+     Otherwise show the pending diff (`ags approve <project>/<job>
+     --json` lists it and approves nothing; refused as `inside_run`,
+     say so and leave it to the user) and stop there: nobody approved
+     the version in the file. By hand the precheck has neither the
+     job's state directories nor the daemon's `PATH`: one that reads
+     its state (`ags seen`, a saved revision) tells nothing that way,
+     read its log instead;
    - `skipped (unavailable)`: the precheck exited 75, its source was
      down; past the job's `outage_tolerance` (30m by default) it turns
      into `precheck_error` (`precheck unavailable for <duration>`).

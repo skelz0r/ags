@@ -93,17 +93,34 @@ Edit the jobs of a project registered with `ags`. The reference is
    rescues them into a silent `exit 1`. For instance:
 
    ```sh
-   commits=$(git log --since="${AGS_LAST_SUCCESS_AT:-7 days ago}" --oneline) && test -n "$commits"
+   head=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}') || exit 2
+   range="-n 50 $head"
+   if [ -e "$AGS_JOB_STATE_DIR/audited" ]; then
+     last=$(cat "$AGS_JOB_STATE_DIR/audited") || exit 2
+     last=$(git rev-parse --verify "$last^{commit}") || exit 2
+     range="$last..$head"
+   fi
+   commits=$(git log --oneline $range) || exit 2
+   test -n "$commits" || { echo "no new commit"; exit 1; }
+   echo "$head" > "$AGS_STAGED_STATE_DIR/audited" || exit 2
+   printf '%s\n' "$commits"
    ```
 
+   Select commits by revision, as here, never with `git log --since`:
+   a commit carries the date its author gave it, so one that is dated
+   earlier is skipped and hides the ones below it. An audit would
+   never see them. The new revision goes through the staged state (see
+   below), so a failed run lists the same commits again; before the
+   first success, the last 50 at that time. Print outside text with
+   `printf '%s\n'`: `echo` stops at a `\c` in it.
    Capture the output first: `test -n "$(git log ...)"` makes a git
    failure an `exit 1` that only its stderr keeps from reading as a
-   skip; `commits=$(...) &&` keeps git's own exit code.
+   skip; `commits=$(...) || exit 2` makes it an error.
    `AGS_LAST_SUCCESS_AT` is when the job's last succeeded run started
    (UTC, empty before the first): right after a catch-up or a failed
    run, where `7 days ago` is not. It filters on dates the items
-   carry: compare inclusively (`>=`), and know that a commit dated
-   before it but pushed after is not listed.
+   carry, set by a source you trust for it (an API's creation date):
+   compare inclusively (`>=`).
    When the agent needs what the precheck found (new error reports,
    alerts, commits), have the precheck print it and put
    `{precheck.output}` in the prompt instead of passing files around:
@@ -136,13 +153,17 @@ Edit the jobs of a project registered with `ags`. The reference is
      resolved or closed at its source to get rid of it: the next
      occurrence reopens it and the precheck hands it over again, run
      after run. Have the prompt tell the agent to snooze it instead,
-     with the exact key the precheck printed:
+     with the exact key the precheck printed, in single quotes and
+     after `--`, since the source may choose its characters:
 
      ```
      If an item is noise, do not resolve it at its source: snooze it
-     with `ags snooze {run.id} <key as listed above> --for 7d --reason
-     "<why>"`, adding `--above <n>` (well above the count listed after
-     the key) when the alerts carry one.
+     with `ags snooze {run.id} --for 7d --reason '<why>' -- '<key as
+     listed above>'`, adding `--above <n>` before the `--` (well above
+     the count listed after the key) when the alerts carry one. Keep
+     the single quotes, write the reason in your own words without any
+     single quote, and do not snooze a key that holds a single quote or
+     a backslash: say so in your report.
      ```
 
      `ags seen` then withholds the key until the snooze ends, or until

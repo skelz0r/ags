@@ -84,6 +84,9 @@ func Invoke(m *Machine, p *Project, j *Job, rc RunContext, prompt string) Invoca
 	argv := make([]string, len(cmd.Argv))
 	for i, arg := range cmd.Argv {
 		argv[i] = argPlaceholders.Replace(paths.ExpandHome(arg, home))
+		if cmd.PromptArg && strings.HasPrefix(arg, "{prompt}") && strings.HasPrefix(argv[i], "-") {
+			argv[i] = "\n" + argv[i]
+		}
 	}
 	dir := p.Dir
 	if cmd.Cwd != "" {

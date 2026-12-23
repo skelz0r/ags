@@ -70,7 +70,11 @@ func oneLine(s string) string {
 
 func (a *App) candidates(before []string, current string) []candidate {
 	var args []string
-	for _, w := range before {
+	for i, w := range before {
+		if w == "--" {
+			args = append(args, before[i:]...)
+			break
+		}
 		if w != "--json" {
 			args = append(args, w)
 		}
@@ -99,7 +103,6 @@ func (a *App) candidates(before []string, current string) []candidate {
 		case pending != "":
 			pending = ""
 		case literal || w == "-" || !strings.HasPrefix(w, "-"):
-			literal = false
 			positional++
 		case w == "--":
 			literal = true

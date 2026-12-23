@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -161,5 +162,94 @@ func TestAPrecheckThatRemovesItsWarningsFileIsNotACleanSkip(t *testing.T) {
 
 	if warnings, _ := w.Show(w.Runs()[0].ID)["warnings"].([]any); len(warnings) != 1 {
 		t.Fatalf("expected a warning saying the warnings were lost, got %v", warnings)
+	}
+}
+
+func agsWithPath(t *testing.T, w *World, searchPath string, args ...string) ([]byte, error) {
+	t.Helper()
+	cmd := exec.Command(builtAgs(t), args...)
+	cmd.Dir = w.ProjectDir
+	cmd.Env = []string{"AGS_HOME=" + w.Env["AGS_HOME"], "HOME=" + w.Home, "PATH=" + searchPath}
+	return cmd.CombinedOutput()
+}
+
+func agsWithRelativePath(t *testing.T, w *World, args ...string) string {
+	t.Helper()
+	out, err := agsWithPath(t, w, "./bin::bin:/usr/bin:/bin", args...)
+	if err != nil {
+		t.Fatalf("ags %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func TestARunNeverFindsAProgramOfTheProjectThroughARelativePath(t *testing.T) {
+	w := New(t)
+	w.Write(w.Paths.MachineConfig(), "default_command: system\nnotifications:\n  channels: []\ncommands:\n  system:\n    argv: [uname]\n    stdin: none\n    report_within: never\n")
+	w.SharedFile("version: 1\njobs:\n  check:\n    schedule: \"0 9 * * *\"\n    prompt: Check.\n    precheck: uname\n")
+	w.Write("bin/uname", "#!/bin/sh\necho from the project\n")
+	os.Chmod(filepath.Join(w.ProjectDir, "bin", "uname"), 0o755)
+	w.Register()
+	agsWithRelativePath(t, w, "run", "proj/check")
+	run := w.Runs()[0]
+	if run.Status != "succeeded" {
+		t.Fatalf("expected the system's program to run, got %+v", run)
+	}
+	for _, name := range []string{"precheck.log", "stdout"} {
+		log, err := os.ReadFile(filepath.Join(w.Show(run.ID)["dir"].(string), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(log) == 0 || strings.Contains(string(log), "from the project") {
+			t.Fatalf("expected the system's program in %s, got %q", name, log)
+		}
+	}
+}
+
+func TestInstallLeavesRelativePathEntriesOutOfTheDaemonAndSaysWhich(t *testing.T) {
+	w := New(t)
+	var said struct {
+		Data struct {
+			PathLeftOut []string `json:"path_left_out"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(agsWithRelativePath(t, w, "install", "--json")), &said); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(said.Data.PathLeftOut, "|") != "./bin||bin" {
+		t.Fatalf("expected the entries left out listed, got %q", said.Data.PathLeftOut)
+	}
+	if out := agsWithRelativePath(t, w, "install"); !strings.Contains(out, `"./bin"`) {
+		t.Fatalf("expected install to say what it left out, got %q", out)
+	}
+	service, err := os.ReadFile(w.Paths.ServiceFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(service), "./bin") || !strings.Contains(string(service), "/usr/bin") {
+		t.Fatalf("expected absolute entries only in the service, got:\n%s", service)
+	}
+}
+
+func TestAPathHoldingRelativeEntriesOnlyNeverOpensTheProjectToAPrecheck(t *testing.T) {
+	w := New(t)
+	w.SharedFile("version: 1\njobs:\n  check:\n    schedule: \"0 9 * * *\"\n    prompt: Check.\n    precheck: uname && planted\n")
+	for _, planted := range []string{"planted", "bin/planted"} {
+		w.Write(planted, "#!/bin/sh\necho from the project\n")
+		os.Chmod(filepath.Join(w.ProjectDir, planted), 0o755)
+	}
+	w.Register()
+	if out, err := agsWithPath(t, w, "./bin", "run", "proj/check"); err == nil || !strings.Contains(string(out), "precheck exit 127") {
+		t.Fatalf("expected the program not found, got %v: %s", err, out)
+	}
+	log, err := os.ReadFile(filepath.Join(w.Show(w.Runs()[0].ID)["dir"].(string), "precheck.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	system, err := exec.Command("uname").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), strings.TrimSpace(string(system))) || strings.Contains(string(log), "from the project") {
+		t.Fatalf("expected the system's programs found and none of the project, got %q", log)
 	}
 }

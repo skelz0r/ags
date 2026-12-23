@@ -22,6 +22,8 @@ const SnoozedFileName = "ags-snoozed.json"
 
 const reasonLimit = 500
 
+const snoozeMax = 90 * 24 * time.Hour
+
 type snoozedFile struct {
 	Keys map[string]Snooze `json:"keys"`
 }
@@ -71,6 +73,9 @@ func (a *App) snooze(args []string) (result, error) {
 	if err != nil || d <= 0 {
 		return result{}, usageError("--for: expected a duration such as 12h or 7d, got %q", *forText)
 	}
+	if d > snoozeMax {
+		return result{}, usageError("--for: at most %s, got %q: snooze the key again when it comes back", config.FormatDuration(snoozeMax), *forText)
+	}
 	var above *int64
 	if *aboveText != "" {
 		n, err := strconv.ParseInt(*aboveText, 10, 64)
@@ -99,6 +104,9 @@ func (a *App) snooze(args []string) (result, error) {
 	run, err := store.FindRun(f.positional[0])
 	if err != nil {
 		return result{}, failure(CodeNotFound, "%v in %s (a run started under another AGS_HOME is snoozed from with that AGS_HOME)", err, a.paths.RunsDir())
+	}
+	if err := a.refuseOtherJob(store, run); err != nil {
+		return result{}, err
 	}
 	jobDir := store.JobStateDir(run)
 	now := a.Now().UTC().Truncate(time.Second)

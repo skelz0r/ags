@@ -94,6 +94,9 @@ func (a *App) install(args []string) (result, error) {
 		return result{}, err
 	}
 	fmt.Fprintf(&b, "wrote %s (daemon: %s daemon)\n", a.paths.ServiceFile(), exe)
+	if len(a.relativePath) > 0 {
+		fmt.Fprintf(&b, "left out of the daemon's PATH, relative to the directory of each job: %q\n", a.relativePath)
+	}
 	loaded := false
 	if a.paths.Isolated {
 		fmt.Fprintf(&b, "AGS_HOME is set: the %s is not loaded\n", service.Kind)
@@ -104,7 +107,7 @@ func (a *App) install(args []string) (result, error) {
 		loaded = true
 		fmt.Fprintf(&b, "%s %s loaded\n", service.Kind, service.Name)
 	}
-	return result{data: map[string]any{"service_file": a.paths.ServiceFile(), "executable": exe, "skills": skills, "loaded": loaded}, text: b.String()}, nil
+	return result{data: map[string]any{"service_file": a.paths.ServiceFile(), "executable": exe, "skills": skills, "loaded": loaded, "path_left_out": append([]string{}, a.relativePath...)}, text: b.String()}, nil
 }
 
 func (a *App) installSkills() ([]string, error) {

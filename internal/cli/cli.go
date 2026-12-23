@@ -57,6 +57,8 @@ type App struct {
 	paths   paths.Paths
 	reader  *bufio.Reader
 	machine *config.Machine
+
+	relativePath []string
 }
 
 type Error struct {
@@ -130,7 +132,14 @@ func init() {
 	}
 }
 
+const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 func Main(args []string, openTUI func(*App) error) int {
+	searchPath, relative := paths.AbsoluteOnly(os.Getenv("PATH"))
+	if searchPath == "" {
+		searchPath = systemPath
+	}
+	os.Setenv("PATH", searchPath)
 	app := &App{
 		Getenv:  os.Getenv,
 		Stdin:   os.Stdin,
@@ -141,6 +150,8 @@ func Main(args []string, openTUI func(*App) error) int {
 		Width:   func() int { return terminalWidth(os.Stdout.Fd()) },
 		Exe:     os.Executable,
 		OpenTUI: openTUI,
+
+		relativePath: relative,
 	}
 	app.Notifier = notify.Desktop{Machine: func() *config.Machine {
 		m, _ := config.LoadMachine(paths.FromEnv().MachineConfig())
@@ -155,7 +166,11 @@ func (a *App) Run(args []string) int {
 		return a.complete(args[1:])
 	}
 	var rest []string
-	for _, arg := range args {
+	for i, arg := range args {
+		if arg == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
 		if arg == "--json" {
 			a.json = true
 			continue
@@ -270,25 +285,42 @@ func newFlags(name string) *flags {
 }
 
 func (f *flags) parse(args []string, minPos, maxPos int) error {
-	for {
-		if err := f.FlagSet.Parse(args); errors.Is(err, flag.ErrHelp) {
+	for len(args) > 0 {
+		if args[0] == "--" {
+			f.positional = append(f.positional, args[1:]...)
+			break
+		}
+		if args[0] == "-" || !strings.HasPrefix(args[0], "-") {
+			f.positional = append(f.positional, args[0])
+			args = args[1:]
+			continue
+		}
+		width := min(f.width(args[0]), len(args))
+		if err := f.FlagSet.Parse(args[:width]); errors.Is(err, flag.ErrHelp) {
 			e := usageError("usage: ags %s", commands[f.Name()].summary)
 			e.usage = f.usage(maxPos)
 			return e
 		} else if err != nil {
 			return usageError("%s: %v", f.Name(), err)
 		}
-		args = f.FlagSet.Args()
-		if len(args) == 0 {
-			break
-		}
-		f.positional = append(f.positional, args[0])
-		args = args[1:]
+		args = args[width:]
 	}
 	if len(f.positional) < minPos || len(f.positional) > maxPos {
 		return usageError("usage: ags %s", commands[f.Name()].summary)
 	}
 	return nil
+}
+
+func (f *flags) width(arg string) int {
+	name, _, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+	defined := f.Lookup(name)
+	if inline || defined == nil {
+		return 1
+	}
+	if _, boolean := defined.Value.(interface{ IsBoolFlag() bool }); boolean {
+		return 1
+	}
+	return 2
 }
 
 func (a *App) store() (*state.Store, error) {
