@@ -697,7 +697,15 @@ usage.
   `ags edit <project/job>` (`$EDITOR` at the job's line, then
   validate), `ags delete <project/job> [--yes]`: the TUI's `n`, `e`
   and `d`.
-- `ags pause <project[/job]>`, `ags resume <project[/job]>`
+- `ags pause <project[/job]>`, `ags resume <project[/job]>`. When the
+  configuration is invalid, `ags pause` still writes `enabled: false` in
+  the local file for the jobs the daemon knows, and shows the errors
+  (`invalid` in JSON). While the shared file cannot be read or has
+  errors of form, that includes a job no longer in it, since the daemon
+  still runs it: its entry is then to be removed from the local file,
+  which reports it as incomplete. It refuses, exit 2, when the local
+  file has errors of its own or is tracked by git, or when the project
+  directory is gone. `ags resume` needs a valid configuration.
 - `ags approve <project[/job]> [--yes] [--fingerprints f1,f2]`: show
   the diff of unapproved jobs and approve them. `--fingerprints` (given
   by the `pending` list of a previous call) refuses if the content
@@ -873,6 +881,31 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   the error is recorded once, notified, and shown in the TUI until
   fixed. The last valid version lives in the daemon's memory: a
   project already invalid when the daemon starts runs nothing.
+- The version kept is the project's, never an older machine config, and
+  what you take away still applies to it:
+  - commands, `default_command` included, are those of the machine
+    config in use (its own last valid version when that file is the
+    invalid one). A command changed there runs as changed; a job whose
+    command is gone records `skipped` (`unknown command`);
+  - `enabled: false` pauses the job as soon as the file that says it
+    is readable YAML, even with other errors in it. The local file wins
+    over the shared one only for a job whose `enabled` it already set
+    in the last valid version: a new `enabled: true` waits, like any
+    other addition. A job of the local file alone is paused only from
+    there, and `enabled` written twice pauses if one of them says so;
+  - a job that its file no longer names is gone, once both files are
+    readable and hold no unknown or duplicate key nor value of the
+    wrong type (the project may still be invalid for another reason,
+    such as an unknown command). A job being edited, its schedule or
+    prompt missing, is still named.
+
+  A job paused or gone this way comes back only once the project is
+  valid, whatever the edits in between. A command that goes missing
+  while the project is already invalid is notified in turn.
+- While the registry cannot be read, the projects already known stay,
+  and their files and the machine config are still followed.
+- A machine config already invalid when the daemon starts is used for
+  the part of it that could be read.
 - A file that changes while it is being loaded is loaded again at the
   next tick.
 - After a wake (a gap of more than two ticks) firing waits 60 s, for
@@ -1094,7 +1127,7 @@ last 24 h:
   handed off, whatever the agent does next: its report says what it
   concluded), `failed`,
   `skipped` (`precheck`, `unavailable`, `overlap`, `paused`,
-  `unapproved`), `precheck_error`,
+  `unapproved`, `unknown command`), `precheck_error`,
   `missed`.
 - Consecutive skips of a job with the same reason (the precheck's
   output included) fold into one entry: it keeps the first occurrence

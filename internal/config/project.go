@@ -53,6 +53,7 @@ type rawJob struct {
 type rawFile struct {
 	Path          string
 	Exists        bool
+	Parsed        bool
 	Version       *field
 	Timezone      *field
 	Preprompt     *field
@@ -71,6 +72,7 @@ type Job struct {
 	Prompt          string
 	PromptFile      string
 	CommandName     string
+	DefaultCommand  bool
 	Precheck        string
 	PrecheckTimeout time.Duration
 	OutageTolerance time.Duration
@@ -193,6 +195,7 @@ func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
 		return rf, issues
 	}
 	if !exists {
+		rf.Parsed = true
 		return rf, nil
 	}
 	rf.Exists = true
@@ -200,6 +203,7 @@ func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
 	if parseIssues != nil {
 		return rf, parseIssues
 	}
+	rf.Parsed = true
 	issues.merge(duplicateKeys(path, root))
 	scalarField := func(p pair) *field {
 		s, err := scalarString(p.value)
@@ -275,6 +279,9 @@ func (rf *rawFile) parseJobs(node *yaml.Node) Issues {
 			}
 			if f.key.Value == "enabled" && f.value.Tag != "!!bool" {
 				issues.add(rf.Path, f.key.Line, "job %q: enabled: expected true or false", job.Name)
+				continue
+			}
+			if f.key.Value == "enabled" && job.paused() {
 				continue
 			}
 			job.Fields[f.key.Value] = field{Value: value, Line: f.key.Line, File: rf.Path}
@@ -514,13 +521,13 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 
 	job.CommandName = fields["command"].Value
 	if job.CommandName == "" {
-		job.CommandName = l.Machine.DefaultCommand
+		job.CommandName, job.DefaultCommand = l.Machine.DefaultCommand, true
 	}
 	switch {
 	case job.CommandName == "":
 		issues.add(fieldFile("command"), line("command"), "job %q: no command and no default_command in %s", job.Name, l.Machine.Path)
 	case l.Machine.Commands[job.CommandName] == nil:
-		issues.add(fieldFile("command"), line("command"), "job %q: unknown command %q, not defined in %s", job.Name, job.CommandName, l.Machine.Path)
+		issues.add(fieldFile("command"), line("command"), unknownCommand, job.Name, job.CommandName, l.Machine.Path)
 	}
 
 	job.Precheck = fields["precheck"].Value

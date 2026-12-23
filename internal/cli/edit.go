@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/skelz0r/ags/internal/config"
@@ -89,8 +91,83 @@ func (a *App) setEnabled(args []string, name string, enabled bool) (result, []*c
 
 func (a *App) pause(args []string) (result, error) {
 	res, _, err := a.setEnabled(args, "pause", false)
+	var refused *Error
+	if errors.As(err, &refused) && refused.Code == CodeInvalidConfig {
+		return a.pauseKept(args, refused)
+	}
 	return res, err
 }
+
+func (a *App) pauseKept(args []string, refused *Error) (result, error) {
+	f := newFlags("pause")
+	if err := f.parse(args, 1, 1); err != nil {
+		return result{}, err
+	}
+	name, jobName := splitTarget(f.positional[0])
+	reg, err := a.registry()
+	if err != nil {
+		return result{}, err
+	}
+	entry := reg.Find(name)
+	if entry == nil {
+		return result{}, refused
+	}
+	pausable, issues := config.Loader{}.Pausable(name, entry.Path)
+	if len(issues) > 0 {
+		return result{}, refused
+	}
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
+	}
+	st, err := store.Read()
+	if err != nil {
+		return result{}, err
+	}
+	var kept []string
+	for key := range st.Cursors {
+		project, job := splitTarget(key)
+		if _, absent := st.AbsentSince[key]; project == name && !absent && (jobName == "" || job == jobName) && pausable(job) {
+			kept = append(kept, job)
+		}
+	}
+	if len(kept) == 0 {
+		return result{}, refused
+	}
+	sort.Strings(kept)
+	file := filepath.Join(entry.Path, config.LocalFileName)
+	data, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return result{}, err
+	}
+	paused := make([]string, len(kept))
+	for i, job := range kept {
+		if data, err = config.ApplyEdit(data, config.SetJobField(job, "enabled", "false")); err != nil {
+			return result{}, failure(CodeError, "%s: %v", file, err)
+		}
+		paused[i] = name + "/" + job
+	}
+	m, remaining := a.loadMachine()
+	edited := config.Loader{Machine: m, Overrides: map[string][]byte{file: data}}
+	if _, issues := edited.Pausable(name, entry.Path); len(issues) > 0 {
+		return result{}, invalid(nil, issues)
+	}
+	_, issues = edited.Load(name, entry.Path)
+	remaining = append(remaining, issues...)
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(file); err == nil {
+		mode = info.Mode().Perm()
+	}
+	if err := config.WriteFileAtomic(file, data, mode); err != nil {
+		return result{}, err
+	}
+	text := "paused " + strings.Join(paused, ", ") + " in " + config.LocalFileName
+	if len(remaining) > 0 {
+		text += ", the config is still invalid:\n" + remaining.Error()
+	}
+	return result{data: map[string]any{"paused": paused, "invalid": remaining.Error()}, text: text}, nil
+}
+
 func (a *App) resume(args []string) (result, error) {
 	res, jobs, err := a.setEnabled(args, "resume", true)
 	if err != nil {

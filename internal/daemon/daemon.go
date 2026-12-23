@@ -178,7 +178,6 @@ func (d *Daemon) Wait() {
 }
 
 type decision struct {
-	machine *config.Machine
 	project *config.Project
 	job     *config.Job
 	records []*state.Run
@@ -317,7 +316,6 @@ func (d *Daemon) decide(st *state.State, now time.Time) []*decision {
 			known[job.Key()] = true
 			delete(st.AbsentSince, job.Key())
 			if dec := d.decideJob(st, lp.project, job, now); dec != nil {
-				dec.machine = lp.machine
 				out = append(out, dec)
 			}
 		}
@@ -419,6 +417,11 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 	if late > OnTime {
 		trigger = state.TriggerCatchUp
 	}
+	if d.machine.Commands[j.CommandName] == nil {
+		r := record(state.StatusSkipped, unknownCommand(j), due.Latest)
+		r.Trigger = trigger
+		return dec
+	}
 	if !st.Approved(j) {
 		r := record(state.StatusSkipped, state.ReasonUnapproved, due.Latest)
 		r.Trigger = trigger
@@ -510,7 +513,7 @@ func (d *Daemon) release(decisions []*decision, cause error) {
 
 func (d *Daemon) start(dec *decision) {
 	run := dec.start
-	rn := &runner.Runner{Store: d.store, Machine: dec.machine, Notifier: d.opts.Notifier, Now: d.opts.Now}
+	rn := &runner.Runner{Store: d.store, Machine: d.machine, Notifier: d.opts.Notifier, Now: d.opts.Now}
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -534,6 +537,10 @@ func (d *Daemon) start(dec *decision) {
 			d.logf("%s", run.EndedLog())
 		}
 	}()
+}
+
+func unknownCommand(j *config.Job) string {
+	return fmt.Sprintf("%s: %q", state.ReasonNoCommand, j.CommandName)
 }
 
 func (d *Daemon) projectNames() []string {

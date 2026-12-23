@@ -29,14 +29,12 @@ type loadError struct {
 
 func (d *Daemon) reload() {
 	d.pendingErrors = nil
-	machineChanged := false
 	if sig := signature([]string{d.opts.Paths.MachineConfig()}); sig != d.machineSig || d.machine == nil {
 		d.machineSig = sig
 		m, issues := config.LoadMachine(d.opts.Paths.MachineConfig())
 		switch {
 		case len(issues) == 0, d.machine == nil:
 			d.machine = m
-			machineChanged = true
 		}
 		d.machineError = ""
 		if len(issues) > 0 {
@@ -50,7 +48,10 @@ func (d *Daemon) reload() {
 	reg, err := config.LoadRegistry(d.opts.Paths.Registry())
 	if err != nil {
 		d.pendingErrors = append(d.pendingErrors, loadError{registryKey, err.Error()})
-		return
+		reg = &config.Registry{}
+		for _, name := range d.projectNames() {
+			reg.Add(d.projects[name].entry)
+		}
 	}
 	seen := map[string]bool{}
 	for _, entry := range reg.Projects {
@@ -63,7 +64,7 @@ func (d *Daemon) reload() {
 		files := append([]string{entry.Path + "/" + config.SharedFileName, entry.Path + "/" + config.LocalFileName}, lp.sources...)
 		git := config.LocalFileSignature(entry.Path)
 		sig := signature(files) + git
-		if sig == lp.signature && !machineChanged && lp.err == "" {
+		if sig == lp.signature && lp.machine == d.machine && lp.err == "" {
 			continue
 		}
 		loader := config.Loader{Machine: d.machine, SkipIgnoreCheck: true}
@@ -71,24 +72,44 @@ func (d *Daemon) reload() {
 		lp.deferred = issues.Transient()
 		if lp.deferred {
 			lp.signature = ""
+			lp.restrict(loader)
 			continue
 		}
 		if len(issues) > 0 {
-			lp.err = issues.Error()
+			lp.restrict(loader)
+			lp.err = lp.withMissingCommands(issues.Error(), d.machine)
 			d.pendingErrors = append(d.pendingErrors, loadError{entry.Name, lp.err})
 		} else {
 			lp.err = ""
 			lp.project = p
-			lp.machine = d.machine
 			lp.sources = p.Sources
 		}
-		lp.signature = sig
+		lp.signature, lp.machine = sig, d.machine
 	}
 	for name := range d.projects {
 		if !seen[name] {
 			delete(d.projects, name)
 		}
 	}
+}
+
+func (lp *loadedProject) restrict(loader config.Loader) {
+	if lp.project != nil {
+		lp.project = loader.Restrict(lp.project)
+	}
+}
+
+func (lp *loadedProject) withMissingCommands(message string, m *config.Machine) string {
+	if lp.project == nil {
+		return message
+	}
+	var missing strings.Builder
+	for _, issue := range m.MissingCommands(lp.project) {
+		if !strings.Contains(message, issue.Message) {
+			fmt.Fprintf(&missing, "%s\n", issue)
+		}
+	}
+	return missing.String() + message
 }
 
 func (d *Daemon) recordConfigErrors(st *state.State, now time.Time, notes *[]note) {

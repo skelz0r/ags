@@ -30,6 +30,7 @@ const (
 	ReasonOverlap     = "overlap"
 	ReasonPaused      = "paused"
 	ReasonUnapproved  = "unapproved"
+	ReasonNoCommand   = "unknown command"
 	ReasonInterrupted = "interrupted"
 	ReasonTimeout     = "timeout"
 	ReasonCircuit     = "circuit open"

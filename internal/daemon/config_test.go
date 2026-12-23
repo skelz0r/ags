@@ -69,21 +69,6 @@ func TestAProjectInvalidFromTheStartRunsNothing(t *testing.T) {
 	}
 }
 
-func TestAJobKeptFromALastValidVersionRunsWithTheCommandItWasValidatedWith(t *testing.T) {
-	w := New(t)
-	w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs:\n  check:\n    schedule: \"* * * * *\"\n    prompt: Check.\n    command: failing\n")
-	w.Register()
-	d := w.Daemon()
-	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
-
-	w.Write(w.Paths.MachineConfig(), strings.Replace(MachineConfig, "  failing:\n", "  renamed:\n", 1))
-	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
-
-	if got := Statuses(w.Runs()); strings.Join(got, ",") != "failed (exit 3),failed (exit 3)" {
-		t.Fatalf("expected the kept version to run its validated command, got %v", got)
-	}
-}
-
 func TestAProjectFixedByCreatingAMissingPromptFileIsReloaded(t *testing.T) {
 	w := New(t)
 	w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs:\n  check:\n    schedule: \"* * * * *\"\n    prompt_file: .ags/check.md\n")
