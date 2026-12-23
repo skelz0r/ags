@@ -498,8 +498,8 @@ machine without you seeing it.
   waits for you". `enter` shows the item's run, or the diff to approve
   for an `unapproved` job, or the jobs of the project of a config
   error; `r` run now, `p` pause / resume, `A` approve the job (diff and
-  fingerprints, as below), `o` open the ref (`open`, `xdg-open` on
-  Linux, http(s) only, otherwise shown), `J` the jobs of the project
+  fingerprints, as below), `o` open the ref (`open -u`, `xdg-open`
+  on Linux, http(s) only, otherwise shown), `J` the jobs of the project
   (all jobs on a line without project or when nothing waits), `P` (or
   `tab`) Projects, `q` quit.
 - **Projects**: every registered project with its number

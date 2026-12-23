@@ -145,13 +145,15 @@ func (m *model) openRef(ref string) tea.Cmd {
 		m.info("ref: %s", ref)
 		return nil
 	}
-	opener := "xdg-open"
+	opener := []string{"xdg-open"}
 	if runtime.GOOS == "darwin" {
-		opener = "open"
+		opener = []string{"open", "-u"}
 	}
 	return func() tea.Msg {
-		if err := exec.Command(opener, ref).Run(); err != nil {
-			return doneMsg{err: fmt.Errorf("%s %s: %v", opener, ref, err)}
+		cmd := exec.Command(opener[0], append(opener[1:], ref)...)
+		cmd.Dir = "/"
+		if err := cmd.Run(); err != nil {
+			return doneMsg{err: fmt.Errorf("%s %s: %v", opener[0], ref, err)}
 		}
 		return doneMsg{message: "opened " + ref}
 	}
