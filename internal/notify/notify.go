@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 )
 
 const sendTimeout = 5 * time.Second
@@ -18,7 +19,7 @@ func (n Desktop) Notify(event, title, message string) {
 	if !n.Machine().Notifies(config.ChannelDesktop, event) {
 		return
 	}
-	send(title, message)
+	send(diff.VisibleLine(title), diff.VisibleLine(message))
 }
 
 func run(program string, args ...string) {

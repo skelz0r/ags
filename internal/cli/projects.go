@@ -88,7 +88,7 @@ func (a *App) add(args []string) (result, error) {
 	localFile := diff.Visible(p.LocalReview)
 	shown := fmt.Sprintf("--- %s (runs without approval)\n%s\n", config.LocalFileName, a.wrap(localFile))
 	refuse := func(message string) (result, error) {
-		return result{text: shown}, &Error{Code: CodeLocalFile, Message: message, exit: ExitInvalid, data: map[string]any{"local_file": localFile, "local_fingerprint": p.LocalReviewFingerprint()}}
+		return result{text: shown, verbatim: true}, &Error{Code: CodeLocalFile, Message: message, exit: ExitInvalid, data: map[string]any{"local_file": localFile, "local_fingerprint": p.LocalReviewFingerprint()}}
 	}
 	if *reviewed != "" && *reviewed != p.LocalReviewFingerprint() {
 		return refuse(fmt.Sprintf("the %s of %s changed since it was reviewed: review it again", config.LocalFileName, dir))
@@ -285,15 +285,16 @@ func (a *App) projects(args []string) (result, error) {
 		if len(v.Errors) > 0 {
 			status = "invalid: " + v.Errors[0].String()
 		}
-		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", v.Name, len(v.Jobs), paths.Abbreviate(v.Path, a.Getenv("HOME")), status)
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", v.Name, len(v.Jobs), oneLine(paths.Abbreviate(v.Path, a.Getenv("HOME"))), status)
 	}
 	w.Flush()
+	text := diff.VisibleText(b.String())
 	for _, v := range views {
 		if v.LocalPreprompt != "" {
-			fmt.Fprintf(&b, "%s: %s", v.Name, LocalPrepromptNote(v.LocalPreprompt))
+			text += fmt.Sprintf("%s: %s", v.Name, LocalPrepromptNote(v.LocalPreprompt))
 		}
 	}
-	return result{data: views, text: b.String()}, nil
+	return result{data: views, text: text, verbatim: true}, nil
 }
 
 func (a *App) loadAll(only string) ([]projectView, error) {
@@ -394,9 +395,10 @@ func (a *App) validate(args []string) (result, error) {
 	for _, issue := range v.Warnings {
 		fmt.Fprintf(&b, "warning: %s\n", issue)
 	}
-	b.WriteString(LocalPrepromptNote(v.LocalPreprompt))
+	text := diff.VisibleText(b.String()) + LocalPrepromptNote(v.LocalPreprompt)
+	b.Reset()
 	for _, j := range v.Jobs {
-		fmt.Fprintf(&b, "%s (%s, %s, command %s)%s\n", j.Name, j.Origin, j.Description, j.Command, flagsOf(j))
+		fmt.Fprintf(&b, "%s (%s, %s, command %s)%s\n", j.Name, j.Origin, oneLine(j.Description), oneLine(j.Command), flagsOf(j))
 		for _, t := range j.Next {
 			fmt.Fprintf(&b, "  %s\n", formatTime(t, p.Location))
 		}
@@ -407,7 +409,7 @@ func (a *App) validate(args []string) (result, error) {
 	if len(v.Jobs) == 0 {
 		b.WriteString("valid, no jobs\n")
 	}
-	return result{data: v, text: b.String()}, nil
+	return result{data: v, text: text + diff.VisibleText(b.String()), verbatim: true}, nil
 }
 
 func flagsOf(j JobView) string {
@@ -458,7 +460,7 @@ func (a *App) jobs(args []string) (result, error) {
 			if j.LastRun != nil {
 				last = j.LastRun.LastScheduled().Local().Format("01-02 15:04") + " " + StatusLabel(j.LastRun.Status, j.LastRun.Reason)
 			}
-			fmt.Fprintf(w, "%s%s\t%s\t%s\t%s\t%s\t%s\n", j.Key, flagsOf(j), j.Description, j.Command, j.Origin, next, last)
+			fmt.Fprintf(w, "%s%s\t%s\t%s\t%s\t%s\t%s\n", j.Key, flagsOf(j), oneLine(j.Description), oneLine(j.Command), j.Origin, next, last)
 		}
 	}
 	w.Flush()

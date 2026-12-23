@@ -131,7 +131,7 @@ func (a *App) seen(args []string) (result, error) {
 	if len(res.New) > 0 {
 		text = strings.Join(res.New, "\n") + "\n"
 	}
-	return result{data: res, text: text}, nil
+	return result{data: res, text: text, verbatim: true}, nil
 }
 
 func readSeen(path string) (seenFile, error) {

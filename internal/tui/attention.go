@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/skelz0r/ags/internal/cli"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/problem"
 )
 
@@ -82,13 +83,7 @@ func (m *model) attentionKey(key string) tea.Cmd {
 		case row.item != nil && row.item.Kind == cli.AttentionUnapproved:
 			return m.review(row.item.Key)
 		case row.run() != "":
-			text, err := m.c.detail(row.run())
-			if err != nil {
-				m.fail(err)
-				return nil
-			}
-			m.detail = strings.Split(text, "\n")
-			m.push(screenDetail)
+			m.openDetail(row.run())
 		case row.item != nil && row.item.Project != "":
 			m.openProject(row.item.Project)
 		}
@@ -198,7 +193,7 @@ func (m *model) attentionView() string {
 	out := title + m.table(header, rows, selected)
 	row := m.attentionRow()
 	if ref := row.ref(); ref != "" {
-		out += dimStyle.Render("→ "+ref) + "\n"
+		out += dimStyle.Render("→ "+diff.VisibleLine(ref)) + "\n"
 	}
 	return out
 }

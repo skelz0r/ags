@@ -17,6 +17,7 @@ import (
 
 	"github.com/skelz0r/ags/internal/buildinfo"
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/paths"
 	"github.com/skelz0r/ags/internal/problem"
 	"github.com/skelz0r/ags/internal/runner"
@@ -122,7 +123,7 @@ func New(opts Options) (*Daemon, error) {
 }
 
 func (d *Daemon) logf(format string, args ...any) {
-	fmt.Fprintf(d.opts.Log, "%s %s\n", d.opts.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
+	fmt.Fprintf(d.opts.Log, "%s %s\n", d.opts.Now().Format(time.RFC3339), diff.VisibleLine(fmt.Sprintf(format, args...)))
 }
 
 func (d *Daemon) recoverInterrupted() error {

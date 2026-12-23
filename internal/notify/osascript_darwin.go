@@ -1,8 +1,9 @@
 package notify
 
-import "strconv"
-
 func send(title, message string) {
-	script := "display notification " + strconv.Quote(message) + " with title " + strconv.Quote(title)
-	run("osascript", "-e", script)
+	run("osascript",
+		"-e", "on run argv",
+		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+		"-e", "end run",
+		"--", title, message)
 }

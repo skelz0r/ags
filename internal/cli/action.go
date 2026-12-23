@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/pane"
 	"github.com/skelz0r/ags/internal/state"
 )
@@ -158,7 +159,7 @@ func handsOff(recorded bool) string {
 func (a *App) recordPane(store *state.Store, key string, act state.NavetteAction, refused bool) bool {
 	p, found, err := pane.Muxes{Getenv: a.Getenv}.Current(context.Background())
 	if err != nil {
-		fmt.Fprintf(a.Stderr, "ags: this pane is not recorded, the daemon will not close it: %v\n", err)
+		fmt.Fprintf(a.Stderr, "ags: this pane is not recorded, the daemon will not close it: %s\n", diff.VisibleLine(err.Error()))
 		return false
 	}
 	if !found {

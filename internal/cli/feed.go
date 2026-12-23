@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/state"
 )
 
@@ -371,9 +372,9 @@ func FeedLine(e FeedEntry, width int, color bool) string {
 	if width > 0 {
 		room = width - indent
 	}
-	b.WriteString(strings.Join(wrap(e.Summary, room), pad))
+	b.WriteString(strings.Join(wrap(diff.VisibleLine(e.Summary), room), pad))
 	if e.Ref != "" {
-		b.WriteString(pad + "→ " + e.Ref)
+		b.WriteString(pad + "→ " + diff.VisibleLine(e.Ref))
 	}
 	return strings.TrimRight(b.String(), " ") + "\n"
 }

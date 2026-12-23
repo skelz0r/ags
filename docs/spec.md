@@ -132,7 +132,8 @@ gets no `blocked` nor `health` item until it adds them. An agent's
   `notify-send`, silently nothing when it is not installed, given up
   after 5 s; `macos` is
   an older name for it. One notification per event; `no_report` is not
-  sent there.
+  sent there. Its text is shown as text: never part of the AppleScript,
+  its markup and backslashes escaped for `notify-send`.
 - `navette`: the daemon runs `navette post` (found in the `PATH` the
   daemon was installed with) to keep one inbox item per job that has a
   problem, see below.
@@ -605,6 +606,18 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 {"code", "message"}}`. Exit codes: 0 ok, 1 error, 2 invalid config or
 usage.
 
+What ags did not write itself (outputs, reasons, reports, prompts,
+config errors) never drives the terminal: the text output of the
+commands and the TUI show its control and invisible characters the way
+an approval does (`<U+001B>`), the colors of an agent's output
+included, and whether or not the output is a terminal. In `ags show`,
+`ags doctor` and `ags run --dry-run`, the next lines of a field are
+indented under it; `ags feed`, `ags attention`, the listings and a config
+error fold it on one line. Every space is drawn as an ordinary one, but
+in an approval. Only ags's own colors remain. `--json` keeps the text as
+written, but for the summaries that `ags feed` and `ags attention` give
+on one line, and so does `ags seen`, whose keys a precheck reads back.
+
 - `ags add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]`,
   `ags remove <project>`, `ags projects`. The refusal of a local file
   returns its text (`local_file`) and a `local_fingerprint`: given back
@@ -624,7 +637,7 @@ usage.
 - `ags next <project/job> [-n 5]`
 - `ags run <project/job> [--skip-precheck] [--dry-run]`: run now, in
   the foreground; `--dry-run` prints the precheck, the rendered prompt
-  and the exact argv without running anything, the precheck included.
+  and the argv (`--json` has it exact) without running anything, the precheck included.
   A shared job must be approved and not already running. Exits 1 when
   the run is `failed` or `precheck_error`. Ctrl-C, SIGTERM or closing
   the terminal (SIGHUP) stops the command and ends the run `failed`
@@ -745,8 +758,9 @@ usage.
   or not concerned, usually without ref; `failed`: tried and could
   not; `blocked`: needs a human. The summary is free text, a sentence
   or two (2,000 bytes at most), the details belonging in what `--ref`
-  points to. A second report replaces the first: one report per run,
-  no history of steps; ags is not a task tracker. Accepted while the
+  points to. The ref is one line of 500 bytes at most, without control
+  nor invisible characters. A second report replaces the first: one
+  report per run, no history of steps; ags is not a task tracker. Accepted while the
   run is still `running` (a `claude -p` agent reports before it
   exits) and after it ended; refused with `not_reportable` for an
   entry whose command never started (`skipped`, `missed`,
@@ -1021,7 +1035,9 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   line when an entry ends, except an occurrence folded into a series
   of skips; and a `reported` line for each `ags report`, with its
   status, summary and ref. `ags run` writes its `started` and end
-  lines there too, so `tail -f daemon.log` follows every run.
+  lines there too, so `tail -f daemon.log` follows every run. Every
+  entry is one line, whatever the text it quotes: line breaks become
+  spaces, control and invisible characters are shown (`<U+001B>`).
 
 ## Schedule semantics
 
@@ -1130,7 +1146,8 @@ last 24 h:
     and its stderr, which is an error: when it is killed, the log says
     where it was.
 - Exit 0: the job runs. Exit 1 with nothing on stderr: `skipped`
-  (`precheck`), its stdout kept as the reason. Exit 1 after writing to
+  (`precheck`), its stdout kept as the reason, control characters
+  removed. Exit 1 after writing to
   stderr, any other exit code or a timeout: `precheck_error`, not run,
   notified, its reason the exit and the first line of stderr. Ruby,
   Python and Node exit 1 on an uncaught exception, so without the
@@ -1644,7 +1661,12 @@ What leaves the Mac: only the `navette` channel, to your navette
 server. An item holds the project and job names, the status, dates,
 counts, a run id, the short reason (an exit code, a timeout) and, for
 a config error, its first line (file, line and what is wrong, which
-may quote a key of the file). An `unapproved` item adds the diff of
+may quote a key of the file), cut at 500 characters. That line, an
+agent's summary and the reason given to a muted signal are posted as
+inline code, and so is a ref unless it is an `http(s)` URL, a commit, a
+range of commits or an issue number (`#12`, `owner/repo#12`), alone or
+after one word (`commit a1b2c3d`), left bare for navette to link: none
+of them can add another link or a section to the item. An `unapproved` item adds the diff of
 the job's prompt, precheck, command, project preprompt and the content
 of its `approve_files`, before you approve them. For a local job it holds
 the project preprompt only, never what the local file says: a job that

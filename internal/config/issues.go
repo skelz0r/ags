@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/skelz0r/ags/internal/diff"
 )
 
 const (
@@ -23,10 +25,11 @@ type Issue struct {
 }
 
 func (i Issue) String() string {
+	where := i.File
 	if i.Line > 0 {
-		return fmt.Sprintf("%s:%d: %s", i.File, i.Line, i.Message)
+		where = fmt.Sprintf("%s:%d", i.File, i.Line)
 	}
-	return fmt.Sprintf("%s: %s", i.File, i.Message)
+	return diff.Fold(where + ": " + i.Message)
 }
 
 type Issues []Issue

@@ -87,6 +87,7 @@ func invalid(data any, issues config.Issues) *Error {
 type result struct {
 	data     any
 	text     string
+	verbatim bool
 	streamed bool
 }
 
@@ -185,7 +186,7 @@ func (a *App) Run(args []string) int {
 			return a.emit(result{}, usageError("usage: ags <command>, see ags help"))
 		}
 		if err := a.OpenTUI(a); err != nil {
-			fmt.Fprintln(a.Stderr, "ags:", err)
+			fmt.Fprintln(a.Stderr, "ags: "+diff.VisibleText(err.Error()))
 			return ExitError
 		}
 		return ExitOK
@@ -261,11 +262,14 @@ func (a *App) emit(res result, err error) int {
 		enc.SetEscapeHTML(false)
 		enc.Encode(env)
 	} else {
+		if !res.verbatim {
+			res.text = diff.VisibleText(res.text)
+		}
 		if res.text != "" {
 			fmt.Fprint(a.Stdout, strings.TrimRight(res.text, "\n")+"\n")
 		}
 		if cliErr != nil {
-			fmt.Fprintln(a.Stderr, "ags: "+cliErr.Message)
+			fmt.Fprintln(a.Stderr, "ags: "+diff.VisibleText(cliErr.Message))
 		}
 	}
 	if cliErr != nil {
@@ -356,7 +360,7 @@ func (a *App) loadRecordingTracked(loader config.Loader, name, dir string) (*con
 	p, issues := loader.Load(name, dir)
 	if sum := issues.TrackedLocalSum(); sum != "" {
 		if err := a.rememberTracked(filepath.Join(dir, config.LocalFileName), sum); err != nil {
-			fmt.Fprintf(a.Stderr, "ags: the refusal of %s is not remembered: %v\n", config.LocalFileName, err)
+			fmt.Fprintf(a.Stderr, "ags: the refusal of %s is not remembered: %s\n", config.LocalFileName, diff.VisibleLine(err.Error()))
 		}
 	}
 	return p, issues
@@ -405,7 +409,7 @@ func (a *App) confirm(question string) bool {
 	if !a.IsTTY || a.json {
 		return false
 	}
-	fmt.Fprintf(a.Stdout, "%s [y/N] ", question)
+	fmt.Fprintf(a.Stdout, "%s [y/N] ", diff.VisibleLine(question))
 	line, _ := a.reader.ReadString('\n')
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"

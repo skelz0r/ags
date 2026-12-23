@@ -145,7 +145,7 @@ func StatusLabel(status, reason string) string {
 				short = prefix
 			}
 		}
-		return status + " (" + short + ")"
+		return status + " (" + oneLine(short) + ")"
 	}
 	return status
 }

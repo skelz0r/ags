@@ -317,7 +317,7 @@ func (a *App) approve(args []string) (result, error) {
 		b.WriteString(a.wrap(note) + "\n")
 	}
 	if len(pending) == 0 {
-		return result{data: shown(), text: b.String() + "nothing to approve"}, nil
+		return result{data: shown(), text: b.String() + "nothing to approve", verbatim: true}, nil
 	}
 	if *reviewed == "" && a.dispatched() {
 		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: shown()}
@@ -349,7 +349,7 @@ func (a *App) approve(args []string) (result, error) {
 		approved[i] = j.Key()
 	}
 	fmt.Fprintf(&b, "approved %s", strings.Join(approved, ", "))
-	return result{data: shown(approved...), text: b.String()}, nil
+	return result{data: shown(approved...), text: b.String(), verbatim: true}, nil
 }
 
 func reviewSummary(j *config.Job, shown string) string {
@@ -390,7 +390,7 @@ func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (re
 	data := map[string]any{"approved": []string{}, "pending": []approvalView{view}}
 	text := fmt.Sprintf("--- %s\n%s\n%s\n", view.Job, view.Note, view.Diff)
 	refuse := func(code string, exit int, message string) (result, error) {
-		return result{text: a.wrap(text)}, &Error{Code: code, Message: message, exit: exit, data: data}
+		return result{text: a.wrap(text), verbatim: true}, &Error{Code: code, Message: message, exit: exit, data: data}
 	}
 	switch {
 	case a.dispatched():
@@ -419,7 +419,7 @@ func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (re
 		return result{}, err
 	}
 	data["approved"] = []string{view.Job}
-	return result{data: data, text: text + "approved " + view.Job + ": ags approve " + p.Name + " again for its jobs"}, nil
+	return result{data: data, text: text + "approved " + view.Job + ": ags approve " + p.Name + " again for its jobs", verbatim: true}, nil
 }
 
 const dispatchedSession = "NAVETTE_DISPATCHED"

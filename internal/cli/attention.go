@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/skelz0r/ags/internal/config"
+	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/paths"
 	"github.com/skelz0r/ags/internal/problem"
 	"github.com/skelz0r/ags/internal/state"
@@ -71,7 +72,7 @@ func (a *App) attention(args []string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	return result{data: at, text: attentionText(at, a.Now())}, nil
+	return result{data: at, text: attentionText(at, a.Now()), verbatim: true}, nil
 }
 
 func (a *App) collectAttention() (Attention, error) {
@@ -321,21 +322,22 @@ func attentionText(at Attention, now time.Time) string {
 		fmt.Fprintf(&b, "\nATTENTION (%d)\n", len(at.Items))
 	}
 	for _, i := range at.Items {
-		fmt.Fprintf(&b, "  %-32s %-12s %-24s %s\n", i.Where(), AttentionLabel(i.Kind), i.Headline(now), i.Detail())
+		fmt.Fprintf(&b, "  %-32s %-12s %-24s %s\n", i.Where(), AttentionLabel(i.Kind), i.Headline(now), oneLine(i.Detail()))
 		switch {
 		case i.Ref != "":
-			fmt.Fprintf(&b, "  %-32s → %s\n", "", i.Ref)
+			fmt.Fprintf(&b, "  %-32s → %s\n", "", oneLine(i.Ref))
 		case i.Kind == AttentionUnapproved:
 			fmt.Fprintf(&b, "  %-32s → ags approve %s\n", "", i.Key)
 		case i.Run != "":
 			fmt.Fprintf(&b, "  %-32s → ags show %s\n", "", i.Run)
 		}
 	}
+	text := diff.VisibleText(b.String())
 	if len(at.Recent) > 0 {
-		b.WriteString("\nDONE (24h)\n")
+		text += "\nDONE (24h)\n"
 		for _, e := range at.Recent {
-			b.WriteString(FeedLine(e, 0, false))
+			text += FeedLine(e, 0, false)
 		}
 	}
-	return b.String()
+	return text
 }

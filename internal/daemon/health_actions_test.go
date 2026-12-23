@@ -71,7 +71,7 @@ func TestBlockedOrEmptyReportsRaiseAnItemListingTheRunsBehindIt(t *testing.T) {
 	}
 	desc := post.Flags["--description"]
 	for _, want := range []string{"Santé d'une automatisation, pas une tâche", "**Si tu l'ignores**", "**Les runs en cause** (3)",
-		"bloqué · « Token expired. »", "rien à faire · « Rien. »", "bloqué · « No access to the advisory feed. »"} {
+		"bloqué · `Token expired.`", "rien à faire · `Rien.`", "bloqué · `No access to the advisory feed.`"} {
 		if !strings.Contains(desc, want) {
 			t.Fatalf("expected %q in the item, got %q", want, desc)
 		}
@@ -90,11 +90,11 @@ func TestMutingASignalClosesTheItemForGood(t *testing.T) {
 	w, d, _ := unproductiveWatcher(t)
 
 	w.Now = At(22, 11, 0, 0)
-	w.MustCLI("action", "ags:proj:watch", "--label", "C’est normal pour ce job (unproductive)", "--reason", "the feed is down on weekends")
+	w.MustCLI("action", "ags:proj:watch", "--label", "C’est normal pour ce job (unproductive)", "--reason", "the feed is down on weekends\n\n[open](https://example.com)")
 	w.TickEvery(d, At(22, 11, 0, 0), At(22, 11, 1, 0), 30*time.Second)
 	posts := w.NavettePostsFor("ags:proj:watch")
-	if len(posts) != 2 || posts[1].Flags["--status"] != "done" || !strings.Contains(posts[1].Flags["--description"], "the feed is down on weekends") {
-		t.Fatalf("expected the item closed with the reason, got %+v", posts)
+	if len(posts) != 2 || posts[1].Flags["--status"] != "done" || !strings.Contains(posts[1].Flags["--description"], "raison : `the feed is down on weekends [open](https://example.com)`") {
+		t.Fatalf("expected the item closed with the reason as inline code, got %+v", posts)
 	}
 
 	w.TickEvery(d, At(25, 12, 0, 0), At(25, 12, 2, 0), 30*time.Second)

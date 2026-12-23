@@ -70,7 +70,7 @@ func (a *App) unmute(args []string) (result, error) {
 			line += ", until " + v.Until.Local().Format("2006-01-02 15:04")
 		}
 		if v.Reason != "" {
-			line += " (" + v.Reason + ")"
+			line += " (" + oneLine(v.Reason) + ")"
 		}
 		if !*list {
 			line = "unmuted " + line

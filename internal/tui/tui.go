@@ -64,6 +64,7 @@ type model struct {
 	runs      []cli.RunView
 	runsJob   string
 	detail    []string
+	rawDetail string
 	approve   []pendingApproval
 	reviewed  bool
 	preprompt string
@@ -216,6 +217,7 @@ func (m *model) handle(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.width, m.height = msg.Width, msg.Height
+		m.wrapDetail()
 		return nil
 	case tickMsg:
 		if m.prompt == nil && m.confirm == nil {
@@ -361,13 +363,7 @@ func (m *model) updateKey(key string) tea.Cmd {
 		return m.jobsKey(key)
 	case screenRuns:
 		if key == "enter" && m.cursor[screenRuns] < len(m.runs) {
-			text, err := m.c.detail(m.runs[m.cursor[screenRuns]].ID)
-			if err != nil {
-				m.fail(err)
-				return nil
-			}
-			m.detail = strings.Split(text, "\n")
-			m.push(screenDetail)
+			m.openDetail(m.runs[m.cursor[screenRuns]].ID)
 		}
 	case screenLocalFile:
 		if key == "y" {
@@ -597,6 +593,21 @@ func (m *model) body() string {
 	return m.attentionView()
 }
 
+func (m *model) openDetail(run string) {
+	text, err := m.c.detail(run)
+	if err != nil {
+		m.fail(err)
+		return
+	}
+	m.rawDetail = text
+	m.wrapDetail()
+	m.push(screenDetail)
+}
+
+func (m *model) wrapDetail() {
+	m.detail = strings.Split(diff.Wrap(m.rawDetail, m.width), "\n")
+}
+
 func (m *model) approvalLines() (lines []string, heads []int) {
 	for _, p := range m.approve {
 		head := "--- " + p.Job
@@ -630,7 +641,7 @@ func (m *model) approvalLines() (lines []string, heads []int) {
 
 func (m *model) localFileLines() []string {
 	lines := strings.Split(strings.TrimRight(diff.Wrap(indent(m.localFile), m.width), "\n"), "\n")
-	return append([]string{warnStyle.Render("the .ags.local.yml of " + m.adding + " runs without approval"), ""}, lines...)
+	return append([]string{warnStyle.Render("the .ags.local.yml of " + diff.VisibleLine(m.adding) + " runs without approval"), ""}, lines...)
 }
 
 func (m *model) reviewing() bool {
@@ -725,7 +736,7 @@ func (m *model) projectsView() string {
 	out := titleStyle.Render("Projects") + dimStyle.Render("  enter open, J all jobs, a add, d remove, R all runs, esc attention") + "\n" + m.table(header, rows, m.cursor[screenProjects])
 	if p := m.selectedProject(); p != nil {
 		for _, e := range p.Errors {
-			out += errorStyle.Render(e.String()) + "\n"
+			out += errorStyle.Render(diff.VisibleLine(e.String())) + "\n"
 		}
 	}
 	return out
@@ -774,10 +785,10 @@ func (m *model) jobsView() string {
 			prefix = p.Name + ": "
 		}
 		for _, e := range p.Errors {
-			out += errorStyle.Render(prefix+e.String()) + "\n"
+			out += errorStyle.Render(diff.VisibleLine(prefix+e.String())) + "\n"
 		}
 		for _, w := range p.Warnings {
-			out += warnStyle.Render(prefix+w.String()) + "\n"
+			out += warnStyle.Render(diff.VisibleLine(prefix+w.String())) + "\n"
 		}
 	}
 	return out
@@ -806,9 +817,9 @@ func (m *model) runsView() string {
 func (m *model) footer() string {
 	var parts []string
 	if m.status.alive {
-		parts = append(parts, okStyle.Render("daemon ok")+dimStyle.Render(" "+m.status.detail))
+		parts = append(parts, okStyle.Render("daemon ok")+dimStyle.Render(" "+diff.VisibleLine(m.status.detail)))
 	} else {
-		parts = append(parts, errorStyle.Render("daemon down")+dimStyle.Render(" "+m.status.detail))
+		parts = append(parts, errorStyle.Render("daemon down")+dimStyle.Render(" "+diff.VisibleLine(m.status.detail)))
 	}
 	errs := append([]string(nil), m.status.errors...)
 	sort.Strings(errs)
@@ -818,9 +829,9 @@ func (m *model) footer() string {
 	line := strings.Join(parts, "  ")
 	switch {
 	case m.prompt != nil:
-		line = titleStyle.Render(m.prompt.fields[len(m.prompt.values)]+": ") + m.prompt.current + "█"
+		line = titleStyle.Render(m.prompt.fields[len(m.prompt.values)]+": ") + diff.VisibleText(strings.ReplaceAll(m.prompt.current, "\n", " ")) + "█"
 	case m.confirm != nil:
-		line = warnStyle.Render(m.confirm.question + " [y/N]")
+		line = warnStyle.Render(diff.VisibleLine(m.confirm.question) + " [y/N]")
 	case m.message != "":
 		style := okStyle
 		if m.isError {
@@ -836,6 +847,7 @@ func indent(text string) string {
 }
 
 func trunc(s string, n int) string {
+	s = diff.VisibleLine(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s
