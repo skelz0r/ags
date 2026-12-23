@@ -41,6 +41,39 @@ func TestADeletedJobWrittenAgainNeedsANewApproval(t *testing.T) {
 	}
 }
 
+func TestAFixFromTheInboxDoesNotApproveWhatElseChangedMeanwhile(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile(quietPrecheck)
+	prompt := filepath.Join(w.ProjectDir, ".ags", "collect.md")
+	w.Write(prompt, "File {precheck.output}.\n")
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 3, 59, 30), At(19, 4, 1, 0), 30*time.Second)
+	label := optionsOf(onlyPost(t, w.NavettePostsFor("ags:proj:collect"), "waiting"))[0]
+
+	w.DispatchedInHerdr("w1:p1")
+	w.HerdrPane("w1:p1", "w1:t1", "term1", "idle")
+	herdr := filepath.Join(w.Root, "bin", "herdr")
+	real := herdr + ".real"
+	if err := os.Rename(herdr, real); err != nil {
+		t.Fatal(err)
+	}
+	w.Write(herdr, fmt.Sprintf("#!/bin/sh\necho 'Something else.' > '%s'\nexec '%s' \"$@\"\n", prompt, real))
+	if err := os.Chmod(herdr, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Now = At(19, 9, 0, 0)
+	res := w.MustCLI("action", "ags:proj:collect", "--label", label)
+	if !strings.Contains(res.Stdout, "waits for ags approve") {
+		t.Fatalf("expected the session told that the new version waits, got %s", res.Stdout)
+	}
+	if res := w.MustCLI("jobs"); !strings.Contains(res.Stdout, "unapproved") {
+		t.Fatalf("expected the version nobody reviewed to wait for approval, got %s", res.Stdout)
+	}
+}
+
 func TestALocalFileThatGitRemovesWhileItIsReadRunsNothing(t *testing.T) {
 	w := New(t)
 	w.SharedFile(everyMinute)

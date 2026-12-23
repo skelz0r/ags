@@ -252,9 +252,10 @@ the only thing that approves.
 - A mute or a reminder (« C’est normal pour ce job (<signal>) »,
   « Rappeler dans 7 jours (<signal>) »): ags records it and the daemon closes the item.
 - A fix of a health item (« Approuver ce diff (…) » under a precheck
-  diff): ags writes the precheck shown to `.ags.yml` and approves it;
-  commit that file alone if the project's rules say so, as the
-  output says.
+  diff): ags writes the precheck shown to `.ags.yml` and approves it,
+  unless something else in the job changed meanwhile: the new version
+  then waits for the user, as the output says. Either way commit
+  that file alone if the project's rules say so.
 - Iterating (« Itérer » or a free text on an approval item): change
   the prompt, precheck, command or approved files of the job as the text says,
   following the steps above (`ags validate` until it passes) and the

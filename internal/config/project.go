@@ -84,6 +84,7 @@ type Job struct {
 	Fingerprint     string
 	ApprovalText    string
 	ApprovedFiles   []ApprovedFile
+	approval        approvalParts
 }
 
 func (j *Job) Key() string { return j.Project + "/" + j.Name }
@@ -609,46 +610,72 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 		return nil, fileIssues
 	}
 	job.ApprovedFiles = files
-	approvalText, err := l.approvalText(p, shared)
+	approval, err := l.approvalParts(p, shared)
 	if err != nil {
 		f := shared.Fields["prompt_file"]
 		issues.add(f.File, f.Line, "job %q: prompt_file %q: %v", job.Name, f.Value, err)
 		return nil, issues
 	}
 	if file == p.SharedFile {
-		if err := l.countToApprove(len(approvalText)); err != nil {
+		if err := l.countToApprove(len(approval.String())); err != nil {
 			issues.add(job.File, job.Line, "job %q: %v", job.Name, err)
 			return nil, issues
 		}
 	}
-	job.ApprovalText = approvalText + contents
+	approval.files = contents
+	job.approval = approval
+	job.ApprovalText = approval.String()
 	sum := sha256.Sum256([]byte(job.ApprovalText))
 	job.Fingerprint = hex.EncodeToString(sum[:])
 	return job, nil
 }
 
-func (l Loader) approvalText(p *Project, shared *rawJob) (string, error) {
-	prompt := shared.Fields["prompt"].Value
+type approvalParts struct {
+	command   string
+	precheck  string
+	preprompt string
+	prompt    string
+	files     string
+}
+
+func (l Loader) approvalParts(p *Project, shared *rawJob) (approvalParts, error) {
+	parts := approvalParts{
+		command:   shared.Fields["command"].Value,
+		precheck:  shared.Fields["precheck"].Value,
+		preprompt: p.Preprompt,
+		prompt:    shared.Fields["prompt"].Value,
+	}
 	if f, ok := shared.Fields["prompt_file"]; ok {
 		text, path, err := l.readPromptFile(p, f)
 		if err != nil && !errors.Is(err, errNotFound) {
-			return "", err
+			return parts, err
 		}
 		p.Sources = append(p.Sources, path)
-		prompt = text
+		parts.prompt = text
 	}
-	command := shared.Fields["command"].Value
+	return parts, nil
+}
+
+func (a approvalParts) String() string {
+	command := a.command
 	if command == "" {
 		command = "(default)"
 	}
 	var b strings.Builder
 	b.WriteString(section("command", command))
-	b.WriteString(section("precheck", shared.Fields["precheck"].Value))
+	b.WriteString(section("precheck", a.precheck))
 	b.WriteString("project preprompt:\n")
-	b.WriteString(indentBlock(p.Preprompt))
+	b.WriteString(indentBlock(a.preprompt))
 	b.WriteString("prompt:\n")
-	b.WriteString(indentBlock(prompt))
-	return b.String(), nil
+	b.WriteString(indentBlock(a.prompt))
+	b.WriteString(a.files)
+	return b.String()
+}
+
+func (j *Job) DiffersOnlyByPrecheck(reviewed *Job) bool {
+	expected := reviewed.approval
+	expected.precheck = j.approval.precheck
+	return j.approval == expected
 }
 
 func section(name, value string) string {

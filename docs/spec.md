@@ -1274,9 +1274,10 @@ last 24 h:
     `diff` block and a first option « Approuver ce diff (<first 32
     characters of the fingerprint>) » (`fix`): `ags action` writes
     the fixed precheck to `.ags.yml`, approves the new version when
-    the old one was approved (the user approved that very diff), holds
-    the signal until a later skip, and tells the session to commit the
-    file if the project's rules say so. The mechanical fixes: a line
+    the old one was approved and nothing else in the job changed since
+    (the user approved that very diff), holds the signal
+    until a later skip, and tells the session to commit the file if
+    the project's rules say so. The mechanical fixes: a line
     `exit 1` gets `echo 'rien à faire (ligne N du precheck)'` before
     it, a line ending `|| exit 1` gets that echo in a group, and a
     last line that is a bare `test …` or `[ … ]` gets
