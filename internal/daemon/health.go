@@ -82,7 +82,7 @@ func shownFix(precheck string) (string, string, bool) {
 }
 
 func editableFromInbox(j *config.Job) bool {
-	return j.NeedsApproval() && !slices.Contains(j.LocalOverrides, "precheck")
+	return j.Shared() && !slices.Contains(j.LocalOverrides, "precheck")
 }
 
 func healthTexts(j *config.Job, pb problem.Problem, fixable bool) healthText {
@@ -203,7 +203,7 @@ func healthActions(p *config.Project, j *config.Job, pb problem.Problem, fixed s
 	}
 	var actions []state.NavetteAction
 	if fixed != "" {
-		fix := action(fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(j)), state.ActionFix)
+		fix := action(fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(j.Fingerprint)), state.ActionFix)
 		fix.Precheck = fixed
 		actions = append(actions, fix)
 	}

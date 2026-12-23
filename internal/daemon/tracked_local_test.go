@@ -111,7 +111,7 @@ func TestALocalFileBroughtByAPullRunsNothingAndIsNotifiedWhileTheApprovedJobKeep
 	}
 }
 
-func TestALocalFileThatBecomesTrackedWithoutChangingIsRefusedUntilItNoLongerIs(t *testing.T) {
+func TestALocalFileThatBecomesTrackedWithoutChangingIsRefusedUntilItIsReadAgain(t *testing.T) {
 	w := New(t)
 	w.SharedFile(dormant)
 	w.LocalFile("jobs:\n  mine:\n    schedule: \"* * * * *\"\n    prompt: Mine.\n")
@@ -127,11 +127,16 @@ func TestALocalFileThatBecomesTrackedWithoutChangingIsRefusedUntilItNoLongerIs(t
 	before := len(w.Runs("--job", "mine"))
 
 	git(t, w.ProjectDir, "rm", "-q", "--cached", ".ags.local.yml")
+	if res := w.CLI("run", "proj/mine"); res.Exit == 0 {
+		t.Fatal("expected the file refused until it is read again")
+	}
+	w.MustCLI("approve", "proj", "--yes")
+	w.MustCLI("validate", w.ProjectDir)
 	w.TickEvery(d, At(19, 10, 2, 0), At(19, 10, 2, 0), 30*time.Second)
 	if after := len(w.Runs("--job", "mine")); after != before+1 {
 		t.Fatalf("expected the local job to keep running, got %d then %d run(s)", before, after)
 	}
-	if res := w.CLI("doctor"); strings.Contains(res.Stdout, "tracked by git") {
+	if res := w.CLI("doctor"); strings.Contains(res.Stdout, "tracked by git") || strings.Contains(res.Stdout, "git tracked") {
 		t.Fatalf("expected the error gone once the file is out of git, got %s", res.Stdout)
 	}
 }

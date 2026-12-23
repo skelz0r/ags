@@ -67,7 +67,11 @@ func (a *App) action(args []string) (result, error) {
 		repostAfter(store, key, time.Time{})
 		return result{}, failure(CodeStale, "%s cannot be loaded, nothing run: %v", act.Job, err)
 	}
-	if t.job.Fingerprint != act.Fingerprint {
+	current := t.job.Fingerprint
+	if act.Kind == state.ActionApprove {
+		current = st.Review(t.job).Fingerprint
+	}
+	if current != act.Fingerprint {
 		a.recordPane(store, key, act, true)
 		return result{}, failure(CodeStale, "%s changed since the item offered this action: nothing run, the daemon posts the item again", act.Job)
 	}
@@ -126,12 +130,12 @@ func (a *App) action(args []string) (result, error) {
 		view.Brief = text + "\n" + leave
 		return result{data: view, text: view.Brief}, nil
 	case state.ActionFix:
-		brief, err := a.applyFix(store, t, act, leave)
+		brief, approved, err := a.applyFix(store, t, act, leave)
 		if err != nil {
 			return result{}, err
 		}
 		repostAfter(store, key, time.Time{})
-		view.Approved, view.Brief = true, brief
+		view.Approved, view.Brief = approved, brief
 		return result{data: view, text: brief}, nil
 	case state.ActionRerun:
 		res, err := a.runJob([]string{act.Job})
@@ -177,45 +181,49 @@ func (a *App) recordPane(store *state.Store, key string, act state.NavetteAction
 	return err == nil
 }
 
-func (a *App) applyFix(store *state.Store, t *target, act state.NavetteAction, leave string) (string, error) {
+func (a *App) applyFix(store *state.Store, t *target, act state.NavetteAction, leave string) (string, bool, error) {
 	j := t.job
-	if !j.NeedsApproval() || slices.Contains(j.LocalOverrides, "precheck") {
-		return "", failure(CodeStale, "the precheck of %s no longer comes from %s: nothing run", act.Job, t.project.SharedFile)
+	if !j.Shared() || slices.Contains(j.LocalOverrides, "precheck") {
+		return "", false, failure(CodeStale, "the precheck of %s no longer comes from %s: nothing run", act.Job, t.project.SharedFile)
 	}
 	st, err := store.Read()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	wasApproved := st.Approved(j)
 	if _, err := a.writeEdit(t, t.project.SharedFile, config.SetJobField(j.Name, "precheck", act.Precheck)); err != nil {
-		return "", err
+		return "", false, err
 	}
 	reloaded, err := a.resolve(act.Job, true)
 	if err != nil {
-		return "", failure(CodeStale, "%s cannot be loaded after its fix: %v", act.Job, err)
+		return "", false, failure(CodeStale, "%s cannot be loaded after its fix: %v", act.Job, err)
 	}
 	fixed := reloaded.job
 	if fixed.Precheck != act.Precheck {
-		return "", failure(CodeStale, "%s did not take the fixed precheck: check %s", act.Job, t.project.SharedFile)
+		return "", false, failure(CodeStale, "%s did not take the fixed precheck: check %s", act.Job, t.project.SharedFile)
 	}
-	if wasApproved {
+	approve := wasApproved && fixed.DiffersOnlyByPrecheck(j)
+	if approve {
 		if err := approveJobs(store, []*config.Job{fixed}, a.Now()); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 	if err := store.Update(func(st *state.State) error {
 		st.Hold(act.Job, act.Signal, state.SignalHold{Kind: state.HoldFixed, At: a.Now()})
 		return nil
 	}); err != nil {
-		return "", err
+		return "", false, err
 	}
 	approved := "approved the new version"
-	if !wasApproved {
+	switch {
+	case !wasApproved:
 		approved = "the job was not approved before, so its new version waits for ags approve"
+	case !approve:
+		approved = "something else in the job changed meanwhile, so its new version waits for ags approve"
 	}
 	return fmt.Sprintf(`fixed the precheck of %s in %s, %s.
 Commit that file alone if the project's rules say so (git status first, never other changes), with a message such as "Make the precheck of %s say why it skips".
-%s`, act.Job, t.project.SharedFile, approved, j.Name, leave), nil
+%s`, act.Job, t.project.SharedFile, approved, j.Name, leave), approve, nil
 }
 
 func iterateBrief(key, job, label string) string {

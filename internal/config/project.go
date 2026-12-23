@@ -84,11 +84,28 @@ type Job struct {
 	Fingerprint     string
 	ApprovalText    string
 	ApprovedFiles   []ApprovedFile
+	approval        approvalParts
 }
 
 func (j *Job) Key() string { return j.Project + "/" + j.Name }
 
-func (j *Job) NeedsApproval() bool { return j.Origin == OriginShared }
+func (j *Job) Shared() bool { return j.Origin == OriginShared }
+
+func (j *Job) SharedPreprompt() string {
+	if strings.TrimSpace(j.approval.preprompt) == "" {
+		return ""
+	}
+	return "project preprompt:\n" + indentBlock(j.approval.preprompt)
+}
+
+func (j *Job) SharedPrepromptFingerprint() string {
+	return fingerprint(j.SharedPreprompt())
+}
+
+func fingerprint(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
 
 type Project struct {
 	Name           string
@@ -102,6 +119,8 @@ type Project struct {
 	Sources        []string
 	SharedFile     string
 	LocalFile      string
+	LocalReview    string
+	LocalSum       string
 }
 
 func (p *Project) Job(name string) *Job {
@@ -119,6 +138,13 @@ type Loader struct {
 	SkipIgnoreCheck bool
 	snapshot        map[string]*snapshotFile
 	toApprove       *int
+	prompts         map[field]promptFile
+}
+
+type promptFile struct {
+	text string
+	path string
+	err  error
 }
 
 func (l Loader) countToApprove(size int) error {
@@ -153,6 +179,7 @@ func (l Loader) read(path string) ([]byte, bool, error) {
 
 func (l Loader) Load(name, dir string) (*Project, Issues) {
 	l.snapshot, l.toApprove = map[string]*snapshotFile{}, new(int)
+	l.prompts = map[field]promptFile{}
 	p := &Project{
 		Name:       name,
 		Dir:        dir,
@@ -166,11 +193,14 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 		return nil, issues
 	}
 	shared, sharedIssues := l.parseFile(p.SharedFile, true)
+	before := LocalFileSignature(dir)
 	local, localIssues := l.parseFile(p.LocalFile, false)
 	issues.merge(sharedIssues)
 	issues.merge(localIssues)
-	if local.Exists {
+	present := local.Exists || isLink(p.LocalFile)
+	if present {
 		issues = append(issues, l.checkUntracked(p)...)
+		issues = append(issues, l.checkUnchanged(p, before)...)
 	}
 	if len(issues) > 0 {
 		return nil, issues
@@ -182,7 +212,59 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
+	if present {
+		p.LocalReview, p.LocalSum = l.localReview(p, local), l.LocalSum(p.LocalFile)
+	}
 	return p, nil
+}
+
+func (p *Project) LocalReviewFingerprint() string {
+	return fingerprint(p.LocalReview)
+}
+
+func isLink(path string) bool {
+	_, err := os.Readlink(path)
+	return err == nil
+}
+
+func (l Loader) LocalSum(file string) string {
+	if target, err := os.Readlink(file); err == nil && l.Overrides[file] == nil {
+		return fingerprint("link:" + target)
+	}
+	if l.snapshot == nil {
+		l.snapshot = map[string]*snapshotFile{}
+	}
+	data, exists, err := l.read(file)
+	if !exists && err == nil {
+		return ""
+	}
+	return fingerprint(string(data))
+}
+
+func (l Loader) localReview(p *Project, local *rawFile) string {
+	data, _, _ := l.read(p.LocalFile)
+	text := strings.TrimSpace(string(data))
+	if target, err := os.Readlink(p.LocalFile); err == nil {
+		text = strings.TrimSpace(fmt.Sprintf("a link to %q: whatever changes that file, a pull included, changes what runs without asking you\n\n%s", target, text))
+	}
+	if text == "" {
+		return ""
+	}
+	var files []field
+	if local.PrepromptFile != nil {
+		files = append(files, *local.PrepromptFile)
+	}
+	for _, job := range local.Jobs {
+		if f, ok := job.Fields["prompt_file"]; ok {
+			files = append(files, f)
+		}
+	}
+	text += "\n"
+	for _, f := range files {
+		content, _, _ := l.readPromptFile(p, f)
+		text += fmt.Sprintf("file %q:\n%s", f.Value, indentBlock(content))
+	}
+	return text
 }
 
 func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
@@ -394,6 +476,15 @@ var errTooMuchToApprove = fmt.Errorf("the jobs up to this one have over %d KiB t
 var errOutsideProject = errors.New("outside the project: a shared file only names files of its project, symbolic links resolved")
 
 func (l Loader) readPromptFile(p *Project, f field) (string, string, error) {
+	read, known := l.prompts[f]
+	if !known {
+		read.text, read.path, read.err = l.resolvePromptFile(p, f)
+		l.prompts[f] = read
+	}
+	return read.text, read.path, read.err
+}
+
+func (l Loader) resolvePromptFile(p *Project, f field) (string, string, error) {
 	path := f.Value
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(p.Dir, path)
@@ -590,46 +681,71 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 		return nil, fileIssues
 	}
 	job.ApprovedFiles = files
-	approvalText, err := l.approvalText(p, shared)
+	approval, err := l.approvalParts(p, shared)
 	if err != nil {
 		f := shared.Fields["prompt_file"]
 		issues.add(f.File, f.Line, "job %q: prompt_file %q: %v", job.Name, f.Value, err)
 		return nil, issues
 	}
 	if file == p.SharedFile {
-		if err := l.countToApprove(len(approvalText)); err != nil {
+		if err := l.countToApprove(len(approval.String())); err != nil {
 			issues.add(job.File, job.Line, "job %q: %v", job.Name, err)
 			return nil, issues
 		}
 	}
-	job.ApprovalText = approvalText + contents
-	sum := sha256.Sum256([]byte(job.ApprovalText))
-	job.Fingerprint = hex.EncodeToString(sum[:])
+	approval.files = contents
+	job.approval = approval
+	job.ApprovalText = approval.String()
+	job.Fingerprint = fingerprint(job.ApprovalText)
 	return job, nil
 }
 
-func (l Loader) approvalText(p *Project, shared *rawJob) (string, error) {
-	prompt := shared.Fields["prompt"].Value
+type approvalParts struct {
+	command   string
+	precheck  string
+	preprompt string
+	prompt    string
+	files     string
+}
+
+func (l Loader) approvalParts(p *Project, shared *rawJob) (approvalParts, error) {
+	parts := approvalParts{
+		command:   shared.Fields["command"].Value,
+		precheck:  shared.Fields["precheck"].Value,
+		preprompt: p.Preprompt,
+		prompt:    shared.Fields["prompt"].Value,
+	}
 	if f, ok := shared.Fields["prompt_file"]; ok {
 		text, path, err := l.readPromptFile(p, f)
 		if err != nil && !errors.Is(err, errNotFound) {
-			return "", err
+			return parts, err
 		}
 		p.Sources = append(p.Sources, path)
-		prompt = text
+		parts.prompt = text
 	}
-	command := shared.Fields["command"].Value
+	return parts, nil
+}
+
+func (a approvalParts) String() string {
+	command := a.command
 	if command == "" {
 		command = "(default)"
 	}
 	var b strings.Builder
 	b.WriteString(section("command", command))
-	b.WriteString(section("precheck", shared.Fields["precheck"].Value))
+	b.WriteString(section("precheck", a.precheck))
 	b.WriteString("project preprompt:\n")
-	b.WriteString(indentBlock(p.Preprompt))
+	b.WriteString(indentBlock(a.preprompt))
 	b.WriteString("prompt:\n")
-	b.WriteString(indentBlock(prompt))
-	return b.String(), nil
+	b.WriteString(indentBlock(a.prompt))
+	b.WriteString(a.files)
+	return b.String()
+}
+
+func (j *Job) DiffersOnlyByPrecheck(reviewed *Job) bool {
+	expected := reviewed.approval
+	expected.precheck = j.approval.precheck
+	return j.approval == expected
 }
 
 func section(name, value string) string {

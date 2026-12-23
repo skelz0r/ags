@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,10 +34,18 @@ func (a *App) writeEdits(t *target, edits map[string]config.Edit, order []string
 			return nil, failure(CodeError, "%s: %v", file, err)
 		}
 	}
+	if (config.Loader{}).LocalSum(t.project.LocalFile) != t.project.LocalSum {
+		return nil, failure(CodeStale, "%s changed since this command read it: nothing written, run it again", t.project.LocalFile)
+	}
 	m, machineIssues := a.loadMachine()
 	p, issues := config.Loader{Machine: m, Overrides: updated, SkipIgnoreCheck: true}.Load(t.project.Name, t.project.Dir)
 	if issues = append(machineIssues, issues...); len(issues) > 0 {
 		return nil, invalid(map[string]any{"errors": issues}, issues)
+	}
+	if updated[p.LocalFile] != nil {
+		if err := a.keepAccepted(t.project, p); err != nil {
+			return nil, err
+		}
 	}
 	for _, file := range order {
 		data, ok := updated[file]
@@ -51,7 +60,29 @@ func (a *App) writeEdits(t *target, edits map[string]config.Edit, order []string
 			return nil, err
 		}
 	}
+	t.project.LocalSum = config.Loader{}.LocalSum(t.project.LocalFile)
 	return p, nil
+}
+
+func (a *App) keepAccepted(read, written *config.Project) error {
+	st, err := a.readState()
+	if err != nil {
+		return err
+	}
+	if refused := st.CheckLocal(read); len(refused) > 0 {
+		return invalid(map[string]any{"errors": refused}, refused)
+	}
+	if len(st.CheckLocal(written)) == 0 {
+		return nil
+	}
+	store, err := a.store()
+	if err != nil {
+		return err
+	}
+	return store.Update(func(st *state.State) error {
+		st.AcceptLocal(written)
+		return nil
+	})
 }
 
 func (a *App) setEnabled(args []string, name string, enabled bool) (result, []*config.Job, error) {
@@ -154,6 +185,19 @@ func (a *App) pauseKept(args []string, refused *Error) (result, error) {
 	}
 	_, issues = edited.Load(name, entry.Path)
 	remaining = append(remaining, issues...)
+	before := &config.Project{Name: name, LocalFile: file, LocalSum: config.Loader{}.LocalSum(file)}
+	written := &config.Project{Name: name, LocalFile: file, LocalSum: edited.LocalSum(file)}
+	if err := store.Update(func(st *state.State) error {
+		if len(st.CheckLocal(before)) > 0 {
+			st.RefuseLocal(file, written.LocalSum)
+		} else {
+			st.AcceptLocal(written)
+		}
+		remaining = append(remaining, st.CheckLocal(written)...)
+		return nil
+	}); err != nil {
+		return result{}, err
+	}
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(file); err == nil {
 		mode = info.Mode().Perm()
@@ -191,6 +235,7 @@ type approvalView struct {
 	Job         string `json:"job"`
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
+	Note        string `json:"note,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 	LocalText   string `json:"local_text,omitempty"`
 }
@@ -201,6 +246,20 @@ func (a *App) approve(args []string) (result, error) {
 	reviewed := f.String("fingerprints", "", "")
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
+	}
+	if *reviewed != "" {
+		for _, f := range strings.Split(*reviewed, ",") {
+			if len(f) < config.PinnedFingerprint {
+				return result{}, usageError("--fingerprints: %q is too short, pass at least %d characters of each fingerprint", f, config.PinnedFingerprint)
+			}
+		}
+	}
+	p, err := a.refusedLocal(f.positional[0])
+	if err != nil {
+		return result{}, err
+	}
+	if p != nil {
+		return a.approveLocalFile(p, *yes, *reviewed)
 	}
 	t, err := a.resolve(f.positional[0], false)
 	if err != nil {
@@ -230,19 +289,17 @@ func (a *App) approve(args []string) (result, error) {
 			continue
 		}
 		pending = append(pending, j)
-		previous, seen := st.Approvals[j.Key()]
-		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint, LocalText: diff.Visible(j.LocalText())}
-		if seen {
-			v.Diff = diff.ApprovalLines(previous.Text, j.ApprovalText)
-		} else {
-			v.Diff = diff.ApprovalLines("", j.ApprovalText)
-		}
+		review := st.Review(j)
+		v := approvalView{Job: j.Key(), First: review.First, Diff: diff.ApprovalLines(review.Before, review.After), Note: review.Note, Fingerprint: review.Fingerprint, LocalText: diff.Visible(j.LocalText())}
 		views = append(views, v)
 		head := "--- " + j.Key()
 		if v.First {
 			head += " (never approved)"
 		}
 		b.WriteString(bold(head) + "\n")
+		if v.Note != "" {
+			b.WriteString(a.wrap(v.Note + "\n"))
+		}
 		for _, l := range diff.Style(a.wrap(v.Diff), added, removed) {
 			b.WriteString(l + "\n")
 		}
@@ -252,29 +309,31 @@ func (a *App) approve(args []string) (result, error) {
 		b.WriteString("\n")
 		summary.WriteString(reviewSummary(j, a.wrap(v.Diff+v.LocalText)))
 	}
+	localPreprompt := diff.Visible(t.project.LocalPreprompt)
+	shown := func(approved ...string) map[string]any {
+		return map[string]any{"approved": append([]string{}, approved...), "pending": views, "local_preprompt": localPreprompt}
+	}
+	if note := LocalPrepromptNote(localPreprompt); note != "" {
+		b.WriteString(a.wrap(note) + "\n")
+	}
 	if len(pending) == 0 {
-		return result{data: map[string]any{"approved": []string{}, "pending": views}, text: "nothing to approve"}, nil
+		return result{data: shown(), text: b.String() + "nothing to approve"}, nil
 	}
 	if *reviewed == "" && a.dispatched() {
-		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
+		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: shown()}
 	}
 	if *reviewed != "" {
-		for _, f := range strings.Split(*reviewed, ",") {
-			if len(f) < config.PinnedFingerprint {
-				return result{}, usageError("--fingerprints: %q is too short, pass at least %d characters of each fingerprint", f, config.PinnedFingerprint)
-			}
-		}
 		var current []string
 		for _, v := range views {
 			current = append(current, v.Fingerprint)
 		}
 		if !sameFingerprints(current, strings.Split(*reviewed, ",")) {
-			return result{}, &Error{Code: CodeError, Message: "the jobs to approve changed since they were reviewed: review the diff again", exit: ExitError, data: map[string]any{"approved": []string{}, "pending": views}}
+			return result{}, &Error{Code: CodeError, Message: "the jobs to approve changed since they were reviewed: review the diff again", exit: ExitError, data: shown()}
 		}
 	}
 	if !*yes {
 		if a.json || !a.IsTTY {
-			return result{}, &Error{Code: CodeUsage, Message: fmt.Sprintf("%d job(s) to approve: review the diff and pass --yes", len(pending)), exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
+			return result{}, &Error{Code: CodeUsage, Message: fmt.Sprintf("%d job(s) to approve: review the diff and pass --yes", len(pending)), exit: ExitInvalid, data: shown()}
 		}
 		fmt.Fprint(a.Stdout, b.String()+summary.String())
 		if !a.confirm(fmt.Sprintf("Approve %d job(s)?", len(pending))) {
@@ -290,7 +349,7 @@ func (a *App) approve(args []string) (result, error) {
 		approved[i] = j.Key()
 	}
 	fmt.Fprintf(&b, "approved %s", strings.Join(approved, ", "))
-	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
+	return result{data: shown(approved...), text: b.String()}, nil
 }
 
 func reviewSummary(j *config.Job, shown string) string {
@@ -306,6 +365,61 @@ func countLines(text string) string {
 		return fmt.Sprintf("%d lines", n)
 	}
 	return "1 line"
+}
+
+func (a *App) refusedLocal(spec string) (*config.Project, error) {
+	name, _ := splitTarget(spec)
+	reg, err := a.registry()
+	if err != nil || reg.Find(name) == nil {
+		return nil, err
+	}
+	m, _ := a.loadMachine()
+	p, _ := a.loadRecordingTracked(config.Loader{Machine: m, SkipIgnoreCheck: true}, name, reg.Find(name).Path)
+	if p == nil {
+		return nil, nil
+	}
+	st, err := a.readState()
+	if err != nil || len(st.CheckLocal(p)) == 0 {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (result, error) {
+	view := approvalView{Job: p.Name + "/" + config.LocalFileName, First: true, Diff: diff.ApprovalLines("", p.LocalReview), Note: "git tracked this same content before, you may not have written it", Fingerprint: p.LocalReviewFingerprint()}
+	data := map[string]any{"approved": []string{}, "pending": []approvalView{view}}
+	text := fmt.Sprintf("--- %s\n%s\n%s\n", view.Job, view.Note, view.Diff)
+	refuse := func(code string, exit int, message string) (result, error) {
+		return result{text: a.wrap(text)}, &Error{Code: code, Message: message, exit: exit, data: data}
+	}
+	switch {
+	case a.dispatched():
+		return refuse(CodeUsage, ExitInvalid, "a session started from the inbox cannot accept a local file: the person runs ags approve in a terminal")
+	case reviewed != "" && !sameFingerprints([]string{view.Fingerprint}, strings.Split(reviewed, ",")):
+		return refuse(CodeError, ExitError, config.LocalFileName+" changed since it was reviewed: review it again")
+	}
+	if !yes {
+		if !a.interactive() {
+			return refuse(CodeUsage, ExitInvalid, config.LocalFileName+" to approve: read it and pass --yes")
+		}
+		fmt.Fprint(a.Stdout, a.wrap(text))
+		if !a.confirm("Put this local file in service?") {
+			return result{}, failure(CodeError, "not approved")
+		}
+		text = ""
+	}
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
+	}
+	if err := store.Update(func(st *state.State) error {
+		st.AcceptLocal(p)
+		return nil
+	}); err != nil {
+		return result{}, err
+	}
+	data["approved"] = []string{view.Job}
+	return result{data: data, text: text + "approved " + view.Job + ": ags approve " + p.Name + " again for its jobs"}, nil
 }
 
 const dispatchedSession = "NAVETTE_DISPATCHED"
@@ -363,27 +477,61 @@ func (a *App) newJob(args []string) (result, error) {
 	if *local {
 		file = t.project.LocalFile
 	}
+	if err := a.readableState(); err != nil {
+		return result{}, err
+	}
 	p, err := a.writeEdit(t, file, config.AddJob(t.jobName, fields))
 	if err != nil {
 		return result{}, err
 	}
 	job := p.Job(t.jobName)
 	text := fmt.Sprintf("added %s to %s", job.Key(), file)
-	if job.NeedsApproval() && !a.dispatched() {
-		store, err := a.store()
-		if err != nil {
-			return result{}, err
-		}
-		if err := approveJobs(store, []*config.Job{job}, a.Now()); err != nil {
-			return result{}, err
-		}
-		text += ", approved since you wrote it"
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
 	}
-	st := (*state.State)(nil)
-	if store, err := a.store(); err == nil {
-		st, _ = store.Read()
+	if *local && !a.dispatched() {
+		if err := store.Update(func(st *state.State) error {
+			st.ForgetApprovals(func(key string) bool { return key == job.Key() })
+			return nil
+		}); err != nil {
+			return result{}, err
+		}
+	}
+	st, err := store.Read()
+	if err != nil {
+		return result{}, err
+	}
+	if !st.Approved(job) {
+		written := (*promptFile == "" || *local) && prepromptApproved(st, p, job)
+		approve := written && !a.dispatched()
+		if !written && a.interactive() {
+			fmt.Fprintf(a.Stdout, "%s\n--- %s\n%s\n", text, job.Key(), a.wrap(diff.Visible(st.Review(job).After)))
+			approve = a.confirm("Not all of it comes from this command. Approve it?")
+			text = ""
+		}
+		switch {
+		case !approve:
+			text += "\nwaits for approval: ags approve " + job.Key()
+		case written:
+			text += ", approved since you wrote it"
+		default:
+			text += "approved " + job.Key()
+		}
+		if approve {
+			if err := approveJobs(store, []*config.Job{job}, a.Now()); err != nil {
+				return result{}, err
+			}
+			if st, err = store.Read(); err != nil {
+				return result{}, err
+			}
+		}
 	}
 	return result{data: jobView(job, st, a.Now(), 3, a.Getenv("HOME")), text: text}, nil
+}
+
+func prepromptApproved(st *state.State, p *config.Project, written *config.Job) bool {
+	return written.SharedPreprompt() == "" || slices.ContainsFunc(p.Jobs, func(j *config.Job) bool { return j != written && st.Approved(j) })
 }
 
 func (a *App) edit(args []string) (result, error) {
@@ -438,7 +586,7 @@ func (a *App) deleteJob(args []string) (result, error) {
 	if _, err := a.writeEdits(t, edits, []string{t.job.File, t.project.LocalFile}); err != nil {
 		return result{}, err
 	}
-	if err := a.forgetCursors(func(key string) bool { return key == t.job.Key() }); err != nil {
+	if err := a.forgetJobs(func(key string) bool { return key == t.job.Key() }); err != nil {
 		return result{}, err
 	}
 	return result{data: map[string]any{"deleted": t.job.Key(), "file": t.job.File}, text: "deleted " + t.job.Key() + " from " + t.job.File}, nil

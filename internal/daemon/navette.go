@@ -330,8 +330,10 @@ func approvalCondition(st *state.State, p *config.Project, j *config.Job, on fun
 	var complete bool
 	item.Description, complete = approvalDescription(st, j)
 	var actions []state.NavetteAction
-	item.Target, item.Options, actions = approvalActions(p, j, complete)
-	return navetteCondition{event: eventUnapproved, item: item, sig: strings.Join(append([]string{eventUnapproved, j.Fingerprint}, j.ApprovedFieldsReplaced()...), ":"), actions: actions}, true
+	if j.Shared() || complete {
+		item.Target, item.Options, actions = approvalActions(p, j, st.Review(j).Fingerprint, complete)
+	}
+	return navetteCondition{event: eventUnapproved, item: item, sig: strings.Join(append([]string{eventUnapproved, st.Review(j).Fingerprint}, j.ApprovedFieldsReplaced()...), ":"), actions: actions}, true
 }
 
 func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job, now time.Time, on func(string) bool) (navetteCondition, bool) {
@@ -458,13 +460,16 @@ const (
 	dispatchDirMax      = 180
 )
 
-func approvalActions(p *config.Project, j *config.Job, complete bool) (string, []string, []state.NavetteAction) {
+func approvalActions(p *config.Project, j *config.Job, fingerprint string, complete bool) (string, []string, []state.NavetteAction) {
 	action := func(label, kind string) state.NavetteAction {
-		return state.NavetteAction{Label: label, Kind: kind, Job: j.Key(), Fingerprint: j.Fingerprint}
+		return state.NavetteAction{Label: label, Kind: kind, Job: j.Key(), Fingerprint: fingerprint}
 	}
-	actions := []state.NavetteAction{action(iterateOption, state.ActionIterate), action("", state.ActionIterate)}
+	var actions []state.NavetteAction
+	if j.Shared() {
+		actions = []state.NavetteAction{action(iterateOption, state.ActionIterate), action("", state.ActionIterate)}
+	}
 	if complete {
-		actions = append([]state.NavetteAction{action(fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(j)), state.ActionApprove)}, actions...)
+		actions = append([]state.NavetteAction{action(fmt.Sprintf("%s (%s)", approveOptionPrefix, pinned(fingerprint)), state.ActionApprove)}, actions...)
 	}
 	return dispatchActions(p, actions)
 }
@@ -483,8 +488,8 @@ func dispatchActions(p *config.Project, actions []state.NavetteAction) (string, 
 	return "dispatch:" + dir, options, actions
 }
 
-func pinned(j *config.Job) string {
-	return j.Fingerprint[:config.PinnedFingerprint]
+func pinned(fingerprint string) string {
+	return fingerprint[:config.PinnedFingerprint]
 }
 
 func dispatchable(dir string) bool {
@@ -494,8 +499,14 @@ func dispatchable(dir string) bool {
 func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 	var b strings.Builder
 	approve := "`ags approve " + j.Key() + "`"
-	previous, seen := st.Approvals[j.Key()]
-	if seen {
+	review := st.Review(j)
+	if review.Private {
+		b.WriteString("It is " + review.Note + ". It does not run meanwhile: " + approve + " shows it and approves it, on the Mac only since a local file is never sent here.")
+		return b.String(), false
+	}
+	if review.Note != "" {
+		b.WriteString("This " + review.Note + ". It does not run until you approve that preprompt: " + approve + " shows it and approves it.")
+	} else if !review.First {
 		b.WriteString("Its prompt, precheck, command or approved files changed since you approved it, it does not run meanwhile: " + approve + " shows the diff and approves it.")
 	} else {
 		b.WriteString("Never approved, it does not run meanwhile: " + approve + " shows the diff and approves it.")
@@ -503,7 +514,11 @@ func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 	if replaced := j.ApprovedFieldsReplaced(); len(replaced) > 0 {
 		fmt.Fprintf(&b, "\n\n`%s` replaces its `%s` on this Mac, so what runs is not all in this diff: %s shows it.", config.LocalFileName, strings.Join(replaced, "`, `"), approve)
 	}
-	hunks := diff.ApprovalHunks(previous.Text, j.ApprovalText, approvalContext)
+	compare := diff.ApprovalHunks
+	if !j.Shared() {
+		compare = diff.Hunks
+	}
+	hunks := compare(review.Before, review.After, approvalContext)
 	truncated := len(hunks) > approvalDiffMax
 	if truncated {
 		hunks = hunks[:strings.LastIndex(hunks[:approvalDiffMax], "\n")+1]
@@ -520,6 +535,12 @@ func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 }
 
 func actionsHelp(j *config.Job, truncated bool) string {
+	if !j.Shared() {
+		if truncated {
+			return "Depuis l'inbox : le diff est tronqué, il s'approuve devant le Mac."
+		}
+		return "Depuis l'inbox : « " + approveOptionPrefix + " » lance une session qui approuve ce préprompt pour ce job."
+	}
 	iterate := "« " + iterateOption + " » avec un texte libre lance une session dans le projet qui modifie le prompt, le precheck, la commande ou les fichiers approuvés du job ; cet item revient alors avec le nouveau diff, sans être archivé entre-temps."
 	if truncated {
 		return "Depuis l'inbox : le diff est tronqué, il s'approuve devant le Mac. " + iterate

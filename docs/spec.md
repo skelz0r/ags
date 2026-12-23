@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, the jobs seen in a project file (`shared_jobs`), the local files refused because git tracked them (`refused_local`), last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -339,7 +339,8 @@ project file and merged into it:
   `precheck_timeout`, `outage_tolerance`, `catch_up`,
   `max_handoffs_per_day`, `prompt`);
 - a job that does not exist there is a personal job and needs a full
-  definition.
+  definition. One that did exist there and left it waits for an approval
+  first (see [Approval](#approval-of-shared-jobs)).
 
 Its `prompt_file` and `preprompt_file` may name any file of the machine:
 you write it.
@@ -364,7 +365,20 @@ by git (`git check-ignore`), or when git fails to tell.
 A local file tracked by git is a config error everywhere the project is
 loaded, the daemon included: it runs without approval because you wrote
 it, which no longer holds once a pull can bring or change it. To keep
-it, read it, take it out of git (`git rm --cached`), then ignore it.
+it, take it out of git (`git rm --cached`), ignore it, then `ags approve
+<project>` shows it and puts it back in service.
+
+- Leaving git is not enough: a reset or a branch change does it too,
+  without you reading the file. The hash of the refused content is kept
+  in `state.json` (`refused_local`) and that content stays a config error
+  until `ags approve` or `ags add` has shown it. A content you changed
+  since is yours. When a command of ags edits the file (`ags pause`,
+  `ags new --local`), what it writes keeps the standing of the file it
+  read: refused if it was, accepted if it was. It writes nothing if the
+  file changed meanwhile. ags only knows what it saw: a file tracked and
+  untracked again between two ticks, no command loading the project
+  meanwhile, is not remembered. Of a link, the target's name is kept
+  instead of the content: a new content behind it stays refused.
 
 - git is asked (`git ls-files`) only when the local file exists inside a
   repository. The answer is kept until that file or the repository's
@@ -376,10 +390,18 @@ it, read it, take it out of git (`git rm --cached`), then ignore it.
   and the local file is not older than the index, the daemon keeps the
   version in use and looks again at the next tick, the CLI asks to
   retry. Such a lock older than 10 minutes is an error.
+- The answer only counts for the content that was read: when the local
+  file or the index changed between the reading and git's answer, the
+  daemon keeps the version in use until the next tick, the CLI asks to
+  retry.
 - Outside a repository, or without `git` on the machine, the local file
   is used as is. A repository without a `.git` in the project or a parent
   directory (a bare dotfiles repository with a separate work tree) is
-  not seen. When git fails for another reason, the file is refused.
+  not seen. When git fails for another reason, a `.git` that leads to no
+  repository included, the file is refused.
+- A project directory reached through a link git tracks is refused when
+  it holds a local file: a pull could lead that link elsewhere. Register
+  the project by its real path.
 - Asking git runs no program named by the repository's configuration: a
   project may be read before anything in it is trusted. Every call
   disables `core.fsmonitor`, ignores a bare repository found in a
@@ -388,6 +410,7 @@ it, read it, take it out of git (`git rm --cached`), then ignore it.
   list its files is therefore refused, until git has fetched them.
 - A local file you make a link to a versioned file is yours to choose, as
   is a `prompt_file` it names there: a pull changes what runs, unasked.
+  `ags add` and `ags approve` say that the file is a link, and to what.
 
 ## Prompt rendering
 
@@ -463,6 +486,10 @@ machine without you seeing it.
   and `ags approve <project>`. Notifications are sent in the background,
   one after the other: a slow desktop does not hold the schedule. A
   daemon that stops sends those left first.
+- `ags remove` and `ags delete` forget the approvals of the jobs they
+  take out, and `ags add` those left under the name it registers: an
+  approval never passes to another directory, nor to a job written again
+  later.
 - Approving shows the diff against the last approved version, or the
   whole job the first time: added lines in green, removed ones in red,
   as in the TUI. Colors only on a terminal, without `NO_COLOR`; `--json`
@@ -497,12 +524,37 @@ machine without you seeing it.
   what replaces it is shown after the diff (`local_text` in `--json`).
   The inbox item names the replaced fields only: local content is not
   sent out. It still needs no approval.
+- The preprompt of the local file is outside the approval but goes into
+  every prompt: `ags approve`, its screen in the TUI, `ags validate` and
+  `ags projects` show it (`local_preprompt` with `--json`).
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
+- A project that already has a local file is registered only once you
+  have seen that file, which runs without approval: `ags add` shows it,
+  with the content of the prompt files it names, and asks first. Without
+  a terminal, or with `--json`, it registers nothing, exits 2 with the
+  code `local_file` and the text in `local_file`, unless given
+  `--accept-local`. `--approve` does not imply it. In the TUI too, `y` only
+  counts once the end of the file was reached.
 - A shared job written by `ags new` is approved at once: you wrote it.
+  Not when it holds a text the command did not give, a project preprompt
+  that no approved job of the project carries or the content of
+  `--prompt-file`: the job is shown and the approval asked, and without a
+  terminal it waits for `ags approve`.
 - Local jobs and the local file need no approval: you wrote them. Hence
   a local file tracked by git is refused (see
-  [Local config](#local-config-agslocalyml)).
+  [Local config](#local-config-agslocalyml)). Two cases do:
+  - the project preprompt goes into the prompt of local jobs too, and a
+    pull can change it: a local job waits until you approved the current
+    one for it. Only the preprompt is shown and covered, your own changes
+    to the job never ask for anything;
+  - a job that leaves the project file while `.ags.local.yml` overrides
+    enough of it to stand alone would lose its shared precheck and
+    command: it waits for one approval, which shows what would run, then
+    is a local job like any other. ags remembers the jobs it saw in the
+    project file (`shared_jobs`): those the daemon or `ags add` loaded
+    from a valid config, so a job added and removed while the config was
+    invalid is not remembered.
 
 ## TUI
 
@@ -519,7 +571,8 @@ machine without you seeing it.
   `tab`) Projects, `q` quit.
 - **Projects**: every registered project with its number
   of jobs, the next run and the last failure. `a` add a project (path
-  prompt, `~` allowed), `d` remove it (with confirmation, history
+  prompt, `~` allowed; a local file is shown first, `y` registers the
+  project with it), `d` remove it (with confirmation, history
   kept), `enter` open it, `J` all jobs, `esc` back to Attention.
 - **Jobs of a project**: name, schedule in words ("Mondays 09:30"),
   command, origin (shared or local), next run, last run and its status,
@@ -552,8 +605,11 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 {"code", "message"}}`. Exit codes: 0 ok, 1 error, 2 invalid config or
 usage.
 
-- `ags add <path> [--name slug]`, `ags remove <project>`,
-  `ags projects`. `ags remove` names the runs in progress (`running`,
+- `ags add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]`,
+  `ags remove <project>`, `ags projects`. The refusal of a local file
+  returns its text (`local_file`) and a `local_fingerprint`: given back
+  with `--local-fingerprint`, another text is refused. `ags remove`
+  names the runs in progress (`running`,
   their ids): a command already started goes on to its end, a scheduled
   run that has not started its command never will, unless the project is
   registered again before that. Both commands change
@@ -718,7 +774,8 @@ usage.
   option shows it. Under `NAVETTE_DISPATCHED` (a session navette
   started for an inbox action) `--yes` without `--fingerprints` is
   refused: such a session approves only the version of its click.
-  So is `ags add --approve` there, and `ags new` leaves the job it
+  So are `ags add --approve`, `--accept-local` and the approval of a
+  local file there, and `ags new` leaves the job it
   writes unapproved instead of approving it.
 - `ags action <inbox item key> --label <label> [--reason text]|--free-text`: carry
   out the action a click (the label of an option, a flag value so that
@@ -765,7 +822,7 @@ usage.
   every other item fails it. A check's detail gives its kind, the
   start of the series as a date and the run to `ags show`, never a
   relative time, so the same problem reads the same at each call.
-- `ags attention`: what waits for you, read-only, the TUI's home
+- `ags attention`: what waits for you, it changes no job, the TUI's home
   screen. One item per job and kind, a series counted once (20
   `precheck_error` of a job are one item, `failing since 3d, x20`),
   most urgent kind first, then newest:
@@ -797,8 +854,8 @@ usage.
     within 7 days, with the count of occurrences: the job has not run
     since. Occurrences missed before a run that caught up are not
     listed, the job ran;
-  - `unapproved`: an enabled shared job never approved or changed
-    since, with its `fingerprint` (what `ags approve --fingerprints`
+  - `unapproved`: an enabled job never approved or changed since, or a
+    local job whose project preprompt is, with its `fingerprint` (what `ags approve --fingerprints`
     expects), file and line;
   - health signals, derived from the same entries, in this order of
     urgency among the kinds above:
@@ -940,7 +997,9 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   and the approvals. The commands that need the state fail with its
   path until it is repaired or removed by hand; an older copy put back
   brings its cursors back too, so occurrences run since that copy, and
-  still within `catch_up`, run again.
+  still within `catch_up`, run again. The running daemon puts back the
+  jobs it saw in the project files and the local files it refused;
+  approvals missing from the state are asked again.
 - A run that cannot be recorded does not start: it is notified as
   `failed`, on the desktop.
 - `state.json`, `run.json` and the files ags writes in the config are
@@ -1266,9 +1325,10 @@ last 24 h:
     `diff` block and a first option « Approuver ce diff (<first 32
     characters of the fingerprint>) » (`fix`): `ags action` writes
     the fixed precheck to `.ags.yml`, approves the new version when
-    the old one was approved (the user approved that very diff), holds
-    the signal until a later skip, and tells the session to commit the
-    file if the project's rules say so. The mechanical fixes: a line
+    the old one was approved and nothing else in the job changed since
+    (the user approved that very diff), holds the signal
+    until a later skip, and tells the session to commit the file if
+    the project's rules say so. The mechanical fixes: a line
     `exit 1` gets `echo 'rien à faire (ligne N du precheck)'` before
     it, a line ending `|| exit 1` gets that echo in a group, and a
     last line that is a bare `test …` or `[ … ]` gets
@@ -1556,6 +1616,9 @@ What the tool guarantees, and nothing more:
   not the other scripts these call. A declared file is compared before
   the run, and stays the approved one during it only when called from
   `AGS_APPROVED_DIR`;
+- a local job runs with a project preprompt only in a version you
+  approved, and a local file runs only if git never tracked that content,
+  as far as ags saw, or once you accepted it;
 - `ags` refuses to add or trigger work from inside a run (`AGS_RUN_ID`
   set): that prevents accidents, not an agent determined to edit the
   YAML or the state;
@@ -1583,7 +1646,9 @@ counts, a run id, the short reason (an exit code, a timeout) and, for
 a config error, its first line (file, line and what is wrong, which
 may quote a key of the file). An `unapproved` item adds the diff of
 the job's prompt, precheck, command, project preprompt and the content
-of its `approve_files`, before you approve them; a `failed` item the last lines
+of its `approve_files`, before you approve them. For a local job it holds
+the project preprompt only, never what the local file says: a job that
+left the project file is approved on the Mac. A `failed` item the last lines
 of the command's stderr (`stderr_tail`); a `precheck_error` item the
 precheck's first line and the end of its output (`precheck_tail`),
 which may hold whatever the precheck printed, a secret included. Never

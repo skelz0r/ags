@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	gitTimeout       = 10 * time.Second
-	gitFatal         = 128
-	staleIndexLock   = 10 * time.Minute
-	trackedLocalFile = "tracked by git as %[1]q, so a pull could make it run without your approval: read it, then git rm --cached %[1]q from %[2]s and add it to .gitignore"
+	gitTimeout           = 10 * time.Second
+	gitFatal             = 128
+	staleIndexLock       = 10 * time.Minute
+	trackedLocalFile     = "tracked by git as %[1]q, so a pull could make it run without your approval: git rm --cached %[1]q from %[2]s, add it to .gitignore, then ags approve shows it and puts it back in service, or ags add when the project is not registered"
+	trackedDirectoryLink = "the project directory goes through %[1]q, a link git tracks in %[2]s, so a pull could lead it to another local file: register the project by its real path"
 )
 
 var repositoryVariables = []string{
@@ -131,12 +132,22 @@ func git(dir string, args ...string) (string, error) {
 var trackedNames sync.Map
 
 func LocalFileSignature(dir string) string {
-	path := filepath.Join(dir, LocalFileName)
+	signature := pathSignature(filepath.Join(dir, LocalFileName))
+	if signature == "" {
+		return ""
+	}
+	for _, link := range linksTo(dir) {
+		signature += "|" + pathSignature(link)
+	}
+	return signature
+}
+
+func pathSignature(path string) string {
 	local, err := os.Lstat(path)
 	if err != nil {
 		return ""
 	}
-	repo, found := findRepo(dir)
+	repo, found := findRepo(filepath.Dir(path))
 	if !found {
 		return "no repository"
 	}
@@ -157,33 +168,78 @@ type trackedAnswer struct {
 }
 
 func (l Loader) checkUntracked(p *Project) Issues {
+	repo, name, issues := trackedAs(p.LocalFile)
+	if name != "" {
+		issues.add(p.LocalFile, 0, trackedLocalFile, name, repo.root)
+		issues[0].trackedSum = l.LocalSum(p.LocalFile)
+	}
+	for _, link := range linksTo(p.Dir) {
+		if len(issues) > 0 {
+			return issues
+		}
+		if repo, name, issues = trackedAs(link); name != "" {
+			issues.add(p.LocalFile, 0, trackedDirectoryLink, link, repo.root)
+			issues[0].trackedSum = l.LocalSum(p.LocalFile)
+		}
+	}
+	return issues
+}
+
+func trackedAs(path string) (gitRepo, string, Issues) {
 	var issues Issues
-	repo, found := findRepo(p.Dir)
+	repo, found := findRepo(filepath.Dir(path))
 	if !found {
-		return nil
+		return repo, "", nil
 	}
-	if since, writing := repo.writing(p.LocalFile); writing {
-		issues.add(p.LocalFile, 0, "git is writing in this repository, whether it tracks this file is unknown: retry once git is done, or remove %s.lock if no git command runs", repo.index)
+	if since, writing := repo.writing(path); writing {
+		issues.add(path, 0, "git is writing in this repository, whether it tracks this file is unknown: retry once git is done, or remove %s.lock if no git command runs", repo.index)
 		issues[0].transient = time.Since(since) < staleIndexLock
-		return issues
+		return repo, "", issues
 	}
-	signature := LocalFileSignature(p.Dir)
-	known, _ := trackedNames.Load(p.LocalFile)
+	signature := pathSignature(path)
+	known, _ := trackedNames.Load(path)
 	answer, _ := known.(trackedAnswer)
 	if signature == "" || answer.signature != signature {
-		name, err := repo.trackedName(p.LocalFile)
+		name, err := repo.trackedName(path)
 		if err != nil && !gitUnavailable(err) {
-			issues.add(p.LocalFile, 0, "cannot tell whether git tracks it: %s", gitMessage(err))
-			return issues
+			issues.add(path, 0, "cannot tell whether git tracks it: %s", gitMessage(err))
+			return repo, "", issues
 		}
 		answer = trackedAnswer{signature, name}
 		if err == nil {
-			trackedNames.Store(p.LocalFile, answer)
+			trackedNames.Store(path, answer)
 		}
 	}
-	if answer.name != "" {
-		issues.add(p.LocalFile, 0, trackedLocalFile, answer.name, repo.root)
+	return repo, answer.name, nil
+}
+
+func linksTo(dir string) []string {
+	var links []string
+	seen := map[string]bool{}
+	for pending := []string{dir}; len(pending) > 0; pending = pending[1:] {
+		for at := filepath.Clean(pending[0]); !seen[at]; at = filepath.Dir(at) {
+			seen[at] = true
+			target, err := os.Readlink(at)
+			if err != nil {
+				continue
+			}
+			links = append(links, at)
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(at), target)
+			}
+			pending = append(pending, target)
+		}
 	}
+	return links
+}
+
+func (l Loader) checkUnchanged(p *Project, before string) Issues {
+	var issues Issues
+	if _, edited := l.Overrides[p.LocalFile]; edited || LocalFileSignature(p.Dir) == before {
+		return nil
+	}
+	issues.add(p.LocalFile, 0, "this file or the git index changed while ags was reading it: retry")
+	issues[0].transient = true
 	return issues
 }
 
@@ -195,7 +251,12 @@ func gitUnavailable(err error) bool {
 	if !errors.As(err, &exit) {
 		return false
 	}
-	return exit.ExitCode() > 0 && exit.ExitCode() != gitFatal || strings.Contains(string(exit.Stderr), "not a git repository")
+	return exit.ExitCode() > 0 && exit.ExitCode() != gitFatal
+}
+
+func outsideRepository(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "not a git repository")
 }
 
 func gitMessage(err error) string {
@@ -214,7 +275,7 @@ func (p *Project) checkIgnored() {
 	case err == nil:
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		p.Warnings.add(p.LocalFile, 0, "not ignored by git: add %s to .gitignore", LocalFileName)
-	case !gitUnavailable(err):
+	case !gitUnavailable(err) && !outsideRepository(err):
 		p.Warnings.add(p.LocalFile, 0, "cannot tell whether git ignores it: %s", gitMessage(err))
 	}
 }

@@ -99,19 +99,30 @@ type pendingApproval struct {
 	Job         string `json:"job"`
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
+	Note        string `json:"note"`
 	Fingerprint string `json:"fingerprint"`
 	LocalText   string `json:"local_text"`
 }
 
-func (c client) pending(target string) ([]pendingApproval, error) {
+func (c client) add(path string) (localFile, fingerprint string, err error) {
 	var out struct {
-		Pending []pendingApproval `json:"pending"`
+		LocalFile        string `json:"local_file"`
+		LocalFingerprint string `json:"local_fingerprint"`
+	}
+	_, err = c.call(&out, "add", path)
+	return out.LocalFile, out.LocalFingerprint, err
+}
+
+func (c client) pending(target string) ([]pendingApproval, string, error) {
+	var out struct {
+		Pending        []pendingApproval `json:"pending"`
+		LocalPreprompt string            `json:"local_preprompt"`
 	}
 	data, err := c.call(&out, "approve", target)
 	if err != nil && (data == nil || len(out.Pending) == 0) {
-		return nil, err
+		return nil, "", err
 	}
-	return out.Pending, nil
+	return out.Pending, out.LocalPreprompt, nil
 }
 
 func (c client) daemonStatus() status {

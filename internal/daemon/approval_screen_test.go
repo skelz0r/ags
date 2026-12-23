@@ -92,7 +92,7 @@ func TestAnApprovalSaysWhatTheLocalFileReplaces(t *testing.T) {
 	w.LocalFile("jobs:\n  check:\n    catch_up: 2h\n    precheck: \"echo mine\\u200B\"\n")
 	const local = ".ags.local.yml replaces this on your machine, without approval:\n  precheck: echo mine<U+200B>\n"
 
-	if out := w.CLIAnswering("n", "add", w.ProjectDir, "--name", "proj").Stdout; !strings.Contains(out, local) {
+	if out := w.CLIAnswering("n", "add", w.ProjectDir, "--name", "proj", "--accept-local").Stdout; !strings.Contains(out, local) {
 		t.Fatalf("expected ags add to show the local precheck, got %s", out)
 	}
 	if out := w.CLIAnswering("n", "approve", "proj").Stdout; !strings.Contains(out, local) {
@@ -116,7 +116,7 @@ func TestAnApprovalWithoutLocalReplacementSaysNothingOfTheLocalFile(t *testing.T
 	w := New(t)
 	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
 	w.LocalFile("jobs:\n  check:\n    catch_up: 2h\n")
-	if out := w.CLIAnswering("y", "add", w.ProjectDir, "--name", "proj").Stdout; strings.Contains(out, ".ags.local.yml") || !strings.Contains(out, "approved 1 shared job(s)") {
+	if out := w.CLIAnswering("y", "add", w.ProjectDir, "--name", "proj", "--accept-local").Stdout; strings.Contains(out, ".ags.local.yml") || !strings.Contains(out, "approved 1 job(s)") {
 		t.Fatalf("expected no word of a local field that is not approved, got %s", out)
 	}
 }

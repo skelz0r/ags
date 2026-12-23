@@ -97,7 +97,7 @@ func TestALocalJobNeverNeedsApproval(t *testing.T) {
     schedule: "* * * * *"
     prompt: Mine.
 `)
-	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	w.MustCLI("add", w.ProjectDir, "--name", "proj", "--accept-local")
 	d := w.Daemon()
 	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
 	d.Wait()

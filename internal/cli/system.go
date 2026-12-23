@@ -300,7 +300,7 @@ func (a *App) doctor(args []string) (result, error) {
 		add("registry", false, "%v", err)
 	} else {
 		for _, entry := range reg.Projects {
-			p, issues := config.Loader{Machine: m}.Load(entry.Name, entry.Path)
+			p, issues := a.load(config.Loader{Machine: m}, entry.Name, entry.Path)
 			switch {
 			case len(issues) > 0:
 				add("project "+entry.Name, false, "%s", issues.Error())

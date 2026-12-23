@@ -14,7 +14,9 @@ Edit the jobs of a project registered with `ags`. The reference is
   repo. Jobs there need the user's approval (`ags approve`) once their
   prompt, precheck, command name or a file of `approve_files` changes.
 - `<project>/.ags.local.yml`: gitignored, personal, a config error once
-  git tracks it (it runs without approval). Overrides shared
+  git tracks it (it runs without approval), and until the user has read
+  it with `ags approve <project>` once git no longer does. Its jobs wait
+  for `ags approve` when the project preprompt changes. Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
   `precheck_timeout`, `outage_tolerance`, `catch_up`,
   `max_handoffs_per_day`, `prompt`) and holds personal jobs, which need a full
@@ -27,7 +29,7 @@ Edit the jobs of a project registered with `ags`. The reference is
 
 1. Find the project: `ags projects --json`. If the directory is not
    registered, say so; registering is `ags add <path>` and the user's
-   call.
+   call, never with `--accept-local` or `--approve` on your own.
 2. Decide shared or local by the job, not by the tools its prompt
    would like to name. Shared when the job makes sense for anyone
    working on the repo, even when this machine runs it with its own
@@ -252,9 +254,10 @@ the only thing that approves.
 - A mute or a reminder (« C’est normal pour ce job (<signal>) »,
   « Rappeler dans 7 jours (<signal>) »): ags records it and the daemon closes the item.
 - A fix of a health item (« Approuver ce diff (…) » under a precheck
-  diff): ags writes the precheck shown to `.ags.yml` and approves it;
-  commit that file alone if the project's rules say so, as the
-  output says.
+  diff): ags writes the precheck shown to `.ags.yml` and approves it,
+  unless something else in the job changed meanwhile: the new version
+  then waits for the user, as the output says. Either way commit
+  that file alone if the project's rules say so.
 - Iterating (« Itérer » or a free text on an approval item): change
   the prompt, precheck, command or approved files of the job as the text says,
   following the steps above (`ags validate` until it passes) and the

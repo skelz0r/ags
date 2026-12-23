@@ -30,17 +30,32 @@ type projectView struct {
 	Jobs     []JobView     `json:"jobs"`
 	Errors   config.Issues `json:"errors,omitempty"`
 	Warnings config.Issues `json:"warnings,omitempty"`
+
+	LocalPreprompt string `json:"local_preprompt,omitempty"`
+}
+
+func LocalPrepromptNote(preprompt string) string {
+	if preprompt == "" {
+		return ""
+	}
+	text := strings.ReplaceAll(strings.TrimRight(preprompt, "\n"), "\n", "\n  ")
+	return config.LocalFileName + " adds this preprompt to every prompt, outside the approval:\n  " + text + "\n"
 }
 
 func (a *App) add(args []string) (result, error) {
 	f := newFlags("add")
 	name := f.String("name", "", "")
 	approve := f.Bool("approve", false, "")
+	acceptLocal := f.Bool("accept-local", false, "")
+	reviewed := f.String("local-fingerprint", "", "")
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
 	if *approve && a.dispatched() {
 		return result{}, usageError("a session started from the inbox cannot approve: ags add without --approve, then the person approves from the inbox")
+	}
+	if *acceptLocal && a.dispatched() {
+		return result{}, usageError("a session started from the inbox cannot accept a local file: the person runs ags add in a terminal")
 	}
 	dir, err := a.expandPath(f.positional[0])
 	if err != nil {
@@ -66,9 +81,26 @@ func (a *App) add(args []string) (result, error) {
 		return result{}, err
 	}
 	m, machineIssues := a.loadMachine()
-	p, issues := config.Loader{Machine: m}.Load(*name, dir)
+	p, issues := a.loadRecordingTracked(config.Loader{Machine: m}, *name, dir)
 	if all := append(machineIssues, issues...); len(all) > 0 {
 		return result{}, invalid(map[string]any{"errors": all}, all)
+	}
+	localFile := diff.Visible(p.LocalReview)
+	shown := fmt.Sprintf("--- %s (runs without approval)\n%s\n", config.LocalFileName, a.wrap(localFile))
+	refuse := func(message string) (result, error) {
+		return result{text: shown}, &Error{Code: CodeLocalFile, Message: message, exit: ExitInvalid, data: map[string]any{"local_file": localFile, "local_fingerprint": p.LocalReviewFingerprint()}}
+	}
+	if *reviewed != "" && *reviewed != p.LocalReviewFingerprint() {
+		return refuse(fmt.Sprintf("the %s of %s changed since it was reviewed: review it again", config.LocalFileName, dir))
+	}
+	if localFile != "" && !*acceptLocal {
+		if !a.interactive() {
+			return refuse(fmt.Sprintf("%s has a %s, which runs without approval: read it, then pass --accept-local", dir, config.LocalFileName))
+		}
+		fmt.Fprint(a.Stdout, shown)
+		if !a.confirm(fmt.Sprintf("Register %s with this local file?", *name)) {
+			return result{}, failure(CodeLocalFile, "not registered")
+		}
 	}
 	store, err := a.store()
 	if err != nil {
@@ -76,6 +108,14 @@ func (a *App) add(args []string) (result, error) {
 	}
 	err = config.UpdateRegistry(a.paths.Registry(), a.paths.RegistryLock(), func(reg *config.Registry) error {
 		if err := unregistered(reg, *name, dir); err != nil {
+			return err
+		}
+		if err := store.Update(func(st *state.State) error {
+			st.ForgetApprovals(ofProject(*name))
+			st.MarkShared(p)
+			st.AcceptLocal(p)
+			return nil
+		}); err != nil {
 			return err
 		}
 		reg.Add(config.Entry{Name: *name, Path: dir})
@@ -89,22 +129,26 @@ func (a *App) add(args []string) (result, error) {
 	for _, w := range p.Warnings {
 		fmt.Fprintf(&text, "warning: %s\n", w)
 	}
+	st, err := store.Read()
+	if err != nil {
+		return result{}, err
+	}
 	var pending []*config.Job
 	for _, j := range p.Jobs {
-		if j.NeedsApproval() {
+		if !st.Approved(j) {
 			pending = append(pending, j)
 		}
 	}
 	approved := []string{}
-	if len(pending) > 0 && !*approve && !a.json && a.IsTTY && !a.dispatched() {
+	if len(pending) > 0 && !*approve && a.interactive() {
 		var summary strings.Builder
 		for _, j := range pending {
-			text := a.wrap(diff.Visible(j.ApprovalText + j.LocalText()))
+			text := a.wrap(diff.Visible(st.Review(j).After + j.LocalText()))
 			fmt.Fprintf(a.Stdout, "--- %s\n%s\n", j.Key(), text)
 			summary.WriteString(reviewSummary(j, text))
 		}
 		fmt.Fprint(a.Stdout, summary.String())
-		*approve = a.confirm(fmt.Sprintf("Approve these %d shared job(s)?", len(pending)))
+		*approve = a.confirm(fmt.Sprintf("Approve these %d job(s)?", len(pending)))
 	}
 	if *approve {
 		if err := approveJobs(store, pending, a.Now()); err != nil {
@@ -114,17 +158,17 @@ func (a *App) add(args []string) (result, error) {
 			approved = append(approved, j.Key())
 		}
 		if len(pending) > 0 {
-			fmt.Fprintf(&text, "approved %d shared job(s)\n", len(pending))
+			fmt.Fprintf(&text, "approved %d job(s)\n", len(pending))
 		}
 	} else if len(pending) > 0 {
-		fmt.Fprintf(&text, "%d shared job(s) wait for approval: ags approve %s\n", len(pending), *name)
+		fmt.Fprintf(&text, "%d job(s) wait for approval: ags approve %s\n", len(pending), *name)
 	}
-	st, _ := store.Read()
-	view := projectView{Name: *name, Path: dir, Warnings: p.Warnings, Jobs: []JobView{}}
+	st, _ = store.Read()
+	view := projectView{Name: *name, Path: dir, Warnings: p.Warnings, Jobs: []JobView{}, LocalPreprompt: diff.Visible(p.LocalPreprompt)}
 	for _, j := range p.Jobs {
 		view.Jobs = append(view.Jobs, jobView(j, st, a.Now(), 1, a.Getenv("HOME")))
 	}
-	return result{data: map[string]any{"project": view, "approved": approved}, text: text.String()}, nil
+	return result{data: map[string]any{"project": view, "approved": approved, "local_file": localFile}, text: text.String()}, nil
 }
 
 func unregistered(reg *config.Registry, name, dir string) error {
@@ -140,7 +184,7 @@ func unregistered(reg *config.Registry, name, dir string) error {
 func approveJobs(store *state.Store, jobs []*config.Job, now time.Time) error {
 	return store.Update(func(st *state.State) error {
 		for _, j := range jobs {
-			st.Approvals[j.Key()] = state.Approval{Fingerprint: j.Fingerprint, Text: j.ApprovalText, ApprovedAt: now}
+			st.Approve(j, now)
 		}
 		return nil
 	})
@@ -164,7 +208,7 @@ func (a *App) remove(args []string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	if err := a.forgetCursors(func(key string) bool { return strings.HasPrefix(key, name+"/") }); err != nil {
+	if err := a.forgetJobs(ofProject(name)); err != nil {
 		return result{}, err
 	}
 	running, err := a.runningIn(name)
@@ -204,7 +248,11 @@ func (a *App) readableState() error {
 	return err
 }
 
-func (a *App) forgetCursors(matches func(key string) bool) error {
+func ofProject(name string) func(key string) bool {
+	return func(key string) bool { return strings.HasPrefix(key, name+"/") }
+}
+
+func (a *App) forgetJobs(matches func(key string) bool) error {
 	store, err := a.store()
 	if err != nil {
 		return err
@@ -215,6 +263,7 @@ func (a *App) forgetCursors(matches func(key string) bool) error {
 				st.ForgetCursor(key)
 			}
 		}
+		st.ForgetApprovals(matches)
 		return nil
 	})
 }
@@ -239,6 +288,11 @@ func (a *App) projects(args []string) (result, error) {
 		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", v.Name, len(v.Jobs), paths.Abbreviate(v.Path, a.Getenv("HOME")), status)
 	}
 	w.Flush()
+	for _, v := range views {
+		if v.LocalPreprompt != "" {
+			fmt.Fprintf(&b, "%s: %s", v.Name, LocalPrepromptNote(v.LocalPreprompt))
+		}
+	}
 	return result{data: views, text: b.String()}, nil
 }
 
@@ -265,11 +319,12 @@ func (a *App) loadAll(only string) ([]projectView, error) {
 			continue
 		}
 		view := projectView{Name: entry.Name, Path: entry.Path, Jobs: []JobView{}}
-		p, issues := config.Loader{Machine: m, SkipIgnoreCheck: true}.Load(entry.Name, entry.Path)
+		p, issues := a.load(config.Loader{Machine: m, SkipIgnoreCheck: true}, entry.Name, entry.Path)
 		if all := append(append(config.Issues{}, machineIssues...), issues...); len(all) > 0 {
 			view.Errors = all
 		} else {
 			view.Warnings = p.Warnings
+			view.LocalPreprompt = diff.Visible(p.LocalPreprompt)
 			for _, j := range p.Jobs {
 				jv := jobView(j, st, a.Now(), 1, a.Getenv("HOME"))
 				if runs, _ := store.ListRuns(state.Filter{Project: j.Project, Job: j.Name, Limit: 1}); len(runs) > 0 {
@@ -291,6 +346,8 @@ type validation struct {
 	Errors   config.Issues `json:"errors"`
 	Warnings config.Issues `json:"warnings"`
 	Jobs     []JobView     `json:"jobs"`
+
+	LocalPreprompt string `json:"local_preprompt,omitempty"`
 }
 
 func (a *App) validate(args []string) (result, error) {
@@ -313,7 +370,7 @@ func (a *App) validate(args []string) (result, error) {
 		}
 	}
 	m, machineIssues := a.loadMachine()
-	p, issues := config.Loader{Machine: m}.Load(name, dir)
+	p, issues := a.load(config.Loader{Machine: m}, name, dir)
 	v := validation{Project: name, Path: dir, Errors: append(machineIssues, issues...), Warnings: config.Issues{}, Jobs: []JobView{}}
 	if v.Errors == nil {
 		v.Errors = config.Issues{}
@@ -324,6 +381,7 @@ func (a *App) validate(args []string) (result, error) {
 	}
 	if p != nil {
 		v.Warnings = append(v.Warnings, p.Warnings...)
+		v.LocalPreprompt = diff.Visible(p.LocalPreprompt)
 		for _, j := range p.Jobs {
 			v.Jobs = append(v.Jobs, jobView(j, st, a.Now(), 3, a.Getenv("HOME")))
 		}
@@ -336,6 +394,7 @@ func (a *App) validate(args []string) (result, error) {
 	for _, issue := range v.Warnings {
 		fmt.Fprintf(&b, "warning: %s\n", issue)
 	}
+	b.WriteString(LocalPrepromptNote(v.LocalPreprompt))
 	for _, j := range v.Jobs {
 		fmt.Fprintf(&b, "%s (%s, %s, command %s)%s\n", j.Name, j.Origin, j.Description, j.Command, flagsOf(j))
 		for _, t := range j.Next {

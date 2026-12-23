@@ -113,7 +113,7 @@ func (a *App) collectAttention() (Attention, error) {
 		return Attention{}, err
 	}
 	for _, entry := range reg.Projects {
-		p, issues := config.Loader{Machine: m, SkipIgnoreCheck: true}.Load(entry.Name, entry.Path)
+		p, issues := a.load(config.Loader{Machine: m, SkipIgnoreCheck: true}, entry.Name, entry.Path)
 		if len(issues) > 0 {
 			invalid[entry.Name] = true
 			for _, issue := range issues {
@@ -127,10 +127,14 @@ func (a *App) collectAttention() (Attention, error) {
 				continue
 			}
 			summary := "changed since its approval: review the diff"
-			if _, seen := st.Approvals[j.Key()]; !seen {
+			review := st.Review(j)
+			if review.First {
 				summary = "never approved"
 			}
-			at.Items = append(at.Items, AttentionItem{Kind: AttentionUnapproved, Key: j.Key(), Project: j.Project, Job: j.Name, Summary: summary, Fingerprint: j.Fingerprint, File: paths.Abbreviate(j.File, home), Line: j.Line})
+			if review.Note != "" {
+				summary = review.Note
+			}
+			at.Items = append(at.Items, AttentionItem{Kind: AttentionUnapproved, Key: j.Key(), Project: j.Project, Job: j.Name, Summary: summary, Fingerprint: review.Fingerprint, File: paths.Abbreviate(j.File, home), Line: j.Line})
 		}
 	}
 

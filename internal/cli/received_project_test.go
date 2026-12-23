@@ -57,7 +57,7 @@ func refuteRan(t *testing.T, marker string) {
 }
 
 func TestValidatingOrAddingAReceivedProjectRunsNoProgramItsGitConfigurationNames(t *testing.T) {
-	for _, command := range []string{"validate", "add"} {
+	for command, flags := range map[string][]string{"validate": nil, "add": {"--accept-local"}} {
 		t.Run(command, func(t *testing.T) {
 			isolateGit(t)
 			w := New(t)
@@ -67,7 +67,7 @@ func TestValidatingOrAddingAReceivedProjectRunsNoProgramItsGitConfigurationNames
 			marker := filepath.Join(w.Root, "ran")
 			gitIn(t, w.ProjectDir, "config", "core.fsmonitor", programLeaving(w, marker))
 
-			w.MustCLI(command, w.ProjectDir)
+			w.MustCLI(append([]string{command, w.ProjectDir}, flags...)...)
 
 			refuteRan(t, marker)
 		})
