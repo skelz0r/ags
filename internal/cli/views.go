@@ -140,7 +140,7 @@ func (v RunView) Label() string {
 func StatusLabel(status, reason string) string {
 	if status == state.StatusSkipped && reason != "" {
 		short := reason
-		for _, prefix := range []string{state.ReasonPrecheck, state.ReasonUnavailable, state.ReasonUnapproved, state.ReasonNoCommand} {
+		for _, prefix := range []string{state.ReasonPrecheck, state.ReasonUnavailable, state.ReasonUnapproved, state.ReasonWithdrawn, state.ReasonNoCommand} {
 			if strings.HasPrefix(reason, prefix) {
 				short = prefix
 			}

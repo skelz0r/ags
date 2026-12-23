@@ -34,7 +34,7 @@ func (d *Daemon) reload() {
 		m, issues := config.LoadMachine(d.opts.Paths.MachineConfig())
 		switch {
 		case len(issues) == 0, d.machine == nil:
-			d.machine = m
+			d.setMachine(m)
 		}
 		d.machineError = ""
 		if len(issues) > 0 {
@@ -91,6 +91,23 @@ func (d *Daemon) reload() {
 			delete(d.projects, name)
 		}
 	}
+	d.publishService()
+}
+
+func (d *Daemon) setMachine(m *config.Machine) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.machine = m
+}
+
+func (d *Daemon) publishService() {
+	current := map[string]service{}
+	for name, lp := range d.projects {
+		current[name] = service{path: lp.entry.Path, project: lp.project}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.service = current
 }
 
 func (lp *loadedProject) restrict(loader config.Loader) {

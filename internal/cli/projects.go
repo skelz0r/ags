@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -166,7 +167,32 @@ func (a *App) remove(args []string) (result, error) {
 	if err := a.forgetCursors(func(key string) bool { return strings.HasPrefix(key, name+"/") }); err != nil {
 		return result{}, err
 	}
-	return result{data: map[string]any{"removed": name}, text: "removed " + name + ", its history is kept"}, nil
+	running, err := a.runningIn(name)
+	if err != nil {
+		return result{}, err
+	}
+	text := "removed " + name + ", its history is kept"
+	for _, r := range running {
+		text += fmt.Sprintf("\nrun %s of %s is in progress: a command already started goes on to its end", r.ID, r.Key())
+	}
+	return result{data: map[string]any{"removed": name, "running": runIDs(running)}, text: text}, nil
+}
+
+func (a *App) runningIn(project string) ([]*state.Run, error) {
+	store, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	runs, err := store.ListRuns(state.Filter{Project: project, Status: state.StatusRunning})
+	return slices.DeleteFunc(runs, func(r *state.Run) bool { return !r.OwnerAlive() }), err
+}
+
+func runIDs(runs []*state.Run) []string {
+	ids := []string{}
+	for _, r := range runs {
+		ids = append(ids, r.ID)
+	}
+	return ids
 }
 
 func (a *App) readableState() error {

@@ -184,6 +184,21 @@ func TestAJobAbsentWhileTheRegistryIsUnreadableIsCaughtUpOnceBothAreBack(t *test
 	expectStatuses(t, w.Runs(), "succeeded")
 }
 
+func TestAProjectRegisteredTwiceUnderOneNameStillRuns(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.Register()
+	other := filepath.Join(w.Root, "other")
+	w.Write(filepath.Join(other, ".ags.yml"), "version: 1\njobs: {}\n")
+	resolved, err := filepath.EvalSymlinks(w.ProjectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(w.Paths.Registry(), fmt.Sprintf("projects:\n  - {name: proj, path: %s}\n  - {name: proj, path: %s}\n", other, resolved))
+	w.TickEvery(w.Daemon(), At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+	expectStatuses(t, w.Runs(), "succeeded")
+}
+
 func TestAJobPausedInOneOfTwoEntriesOfTheSameNameIsPaused(t *testing.T) {
 	runs := firstRunThen(t, everyMinute, func(w *World) {
 		w.LocalFile("jobs:\n  check:\n    enabled: true\n  check:\n    enabled: false\n")
@@ -316,6 +331,121 @@ func TestAJobDeletedFromAFileThatReadsRunsNoMoreWhileAnotherJobIsInvalid(t *test
 		w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs:\n  other:\n    schedule: \"0 3 * * *\"\n    prompt: Other.\n    command: unknown\n")
 	})
 	expectStatuses(t, runs, "succeeded")
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if present(path) {
+			return
+		}
+	}
+	t.Fatalf("%s never appeared", path)
+}
+
+var withdrawals = map[string]struct {
+	withdraw func(w *World)
+	status   string
+}{
+	"its project removed": {func(w *World) {
+		if res := w.MustCLI("remove", "proj"); !strings.Contains(res.Stdout, "in progress") {
+			w.T.Fatalf("expected ags remove to name the run in progress, got %q", res.Stdout)
+		}
+	}, "skipped (withdrawn)"},
+	"its job deleted": {func(w *World) { w.MustCLI("delete", "proj/check", "--yes") }, "skipped (withdrawn)"},
+	"its job paused":  {func(w *World) { w.MustCLI("pause", "proj/check") }, "skipped (paused)"},
+	"its command removed": {func(w *World) {
+		replaceInMachine(w, "  failing:\n", "  renamed:\n")
+	}, "skipped (unknown command)"},
+}
+
+func TestARunInItsPrecheckHandsNothingOffOnce(t *testing.T) {
+	for name, c := range withdrawals {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			started, release := filepath.Join(w.Root, "started"), filepath.Join(w.Root, "release")
+			w.SharedFile(checkWithFailing + fmt.Sprintf("    precheck_timeout: 9s\n    precheck: echo seen > \"$AGS_STAGED_STATE_DIR/seen\"; touch '%s'; while [ ! -e '%s' ]; do sleep 0.05; done\n", started, release))
+			w.Register()
+			d := w.Daemon()
+			w.Tick(d, At(19, 9, 59, 30))
+			w.Tick(d, At(19, 10, 0, 0))
+			waitForFile(t, started)
+			c.withdraw(w)
+			w.Write(release, "")
+			d.Wait()
+
+			expectStatuses(t, w.Runs(), c.status)
+			if present(filepath.Join(w.Paths.JobsDir(), "proj", "check", "seen")) {
+				t.Fatal("the items of a run that handed nothing off were recorded as seen")
+			}
+		})
+	}
+}
+
+func TestARunInItsPrecheckObeysAWithdrawalTheDaemonSawBeforeAFileBroke(t *testing.T) {
+	for name, c := range map[string]struct {
+		withdraw, breakFile func(w *World)
+		status              string
+	}{
+		"project removed, registry unreadable": {
+			func(w *World) { w.MustCLI("remove", "proj") },
+			func(w *World) { w.Write(w.Paths.Registry(), "projects: [\n") }, "skipped (withdrawn)"},
+		"job paused, local file unreadable": {
+			func(w *World) { w.MustCLI("pause", "proj/check") },
+			func(w *World) { w.LocalFile("jobs: [\n") }, "skipped (paused)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			started, release := filepath.Join(w.Root, "started"), filepath.Join(w.Root, "release")
+			w.SharedFile(everyMinute + fmt.Sprintf("    precheck_timeout: 9s\n    precheck: touch '%s'; while [ ! -e '%s' ]; do sleep 0.05; done\n", started, release))
+			w.Register()
+			d := w.Daemon()
+			w.Tick(d, At(19, 9, 59, 30))
+			w.Tick(d, At(19, 10, 0, 0))
+			waitForFile(t, started)
+			c.withdraw(w)
+			w.Tick(d, At(19, 10, 0, 10))
+			c.breakFile(w)
+			w.Tick(d, At(19, 10, 0, 20))
+			w.Write(release, "")
+			d.Wait()
+			expectStatuses(t, w.Runs(), c.status)
+		})
+	}
+}
+
+func TestARunWaitingForASlotStartsNothingOnce(t *testing.T) {
+	for name, c := range withdrawals {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			marker := filepath.Join(w.Root, "prechecked")
+			release := filepath.Join(w.Root, "release")
+			busy := filepath.Join(w.Root, "busy")
+			shared := "version: 1\ntimezone: Europe/Paris\njobs:\n"
+			for i := range 4 {
+				shared += fmt.Sprintf("  busy-%d:\n    schedule: \"0 10 * * *\"\n    prompt: Busy.\n    precheck_timeout: 9s\n    precheck: touch '%s-%d'; while [ ! -e '%s' ]; do sleep 0.05; done; exit 1\n", i, busy, i, release)
+			}
+			shared += fmt.Sprintf("  check:\n    schedule: \"1 10 * * *\"\n    prompt: Check.\n    command: failing\n    precheck: touch '%s'\n", marker)
+			w.SharedFile(shared)
+			w.Register()
+			d := w.Daemon()
+			w.Tick(d, At(19, 9, 59, 30))
+			w.Tick(d, At(19, 10, 0, 0))
+			for i := range 4 {
+				waitForFile(t, fmt.Sprintf("%s-%d", busy, i))
+			}
+			w.Tick(d, At(19, 10, 0, 30))
+			w.Tick(d, At(19, 10, 1, 0))
+			c.withdraw(w)
+			w.Write(release, "")
+			d.Wait()
+
+			expectStatuses(t, w.Runs("--job", "check"), c.status)
+			if present(marker) {
+				t.Fatal("the precheck ran")
+			}
+		})
+	}
 }
 
 func TestAJobPausedWhileItsProjectIsBeingLoadedRunsNoMore(t *testing.T) {

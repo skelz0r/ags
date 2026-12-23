@@ -190,7 +190,8 @@ precheck or a command that exits 0, ags moves each entry of it into
 `AGS_JOB_STATE_DIR`, replacing the entry of the same name (a rename,
 atomic for a file; a directory replaces the whole directory), and
 removes it. Anything else, a `precheck_error`, a command that fails,
-times out or does not start, an interrupted run, leaves it in the run
+times out or does not start, an interrupted run, one stopped after its
+precheck (job paused, deleted, unapproved), leaves it in the run
 directory, recorded as `staged_state: discarded` (also when a
 restarted daemon closes a run its predecessor left `running`), and the job's
 directory unchanged: the next precheck reads the same state and finds
@@ -552,7 +553,10 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 usage.
 
 - `ags add <path> [--name slug]`, `ags remove <project>`,
-  `ags projects`. `ags add` and `ags remove` change
+  `ags projects`. `ags remove` names the runs in progress (`running`,
+  their ids): a command already started goes on to its end, a scheduled
+  run that has not started its command never will, unless the project is
+  registered again before that. Both commands change
   `projects.yml` under a lock (`registry.lock` in the state directory),
   on its content at that moment, so that two at once lose nothing. An
   edit by hand takes no lock.
@@ -908,6 +912,17 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   the part of it that could be read.
 - A file that changes while it is being loaded is loaded again at the
   next tick.
+- A scheduled run may wait for one of the 4 slots, then for its
+  precheck. Right before the precheck and right before the command, the
+  daemon reads the registry, the machine config and the project's files
+  again, by the rules above and on top of what its last tick saw: the
+  run ends `skipped` when the project
+  was removed or registered at another path (`withdrawn: project
+  removed`), or the job deleted (`withdrawn: job removed`), paused
+  (`paused`) or left without its command (`unknown command`). Its
+  staged state is discarded and the occurrence is not run later. Other
+  edits of the job wait for its next occurrence. A command already
+  started goes on to its end, and `ags run` is not concerned.
 - After a wake (a gap of more than two ticks) firing waits 60 s, for
   the network to come back.
 - Commands run concurrently up to 4 at a time; a command running past
@@ -1127,13 +1142,14 @@ last 24 h:
   handed off, whatever the agent does next: its report says what it
   concluded), `failed`,
   `skipped` (`precheck`, `unavailable`, `overlap`, `paused`,
-  `unapproved`, `unknown command`), `precheck_error`,
+  `unapproved`, `withdrawn`, `unknown command`), `precheck_error`,
   `missed`.
 - Consecutive skips of a job with the same reason (the precheck's
   output included) fold into one entry: it keeps the first occurrence
   as `scheduled_for`, counts them in `skipped_count` and holds the last
   in `skipped_last`, with the `precheck_seconds` and `warnings` of the
-  last. A skip with warnings and one without never fold together. Any other entry, or another reason, starts a new
+  last. A skip with warnings and one without never fold together, nor do
+  an occurrence skipped outright and a run stopped after its precheck. Any other entry, or another reason, starts a new
   one. A manual run is never folded nor folded into. A folded
   occurrence leaves no directory of its own.
 - A run records project, job, trigger, scheduled time, lateness, start

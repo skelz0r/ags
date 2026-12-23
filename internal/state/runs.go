@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ const (
 	ReasonOverlap     = "overlap"
 	ReasonPaused      = "paused"
 	ReasonUnapproved  = "unapproved"
+	ReasonWithdrawn   = "withdrawn"
 	ReasonNoCommand   = "unknown command"
 	ReasonInterrupted = "interrupted"
 	ReasonTimeout     = "timeout"
@@ -146,7 +148,8 @@ func (r *Run) LastScheduled() time.Time {
 
 func (r *Run) repeats(prev *Run) bool {
 	sameReason := prev.Reason == r.Reason || r.Unavailable() && prev.Unavailable()
-	return r.Status == StatusSkipped && prev.Status == r.Status && sameReason &&
+	samePrecheck := !r.StoppedByOwner() || (r.PrecheckSeconds > 0) == (prev.PrecheckSeconds > 0)
+	return r.Status == StatusSkipped && prev.Status == r.Status && sameReason && samePrecheck &&
 		(len(prev.Warnings) > 0) == (len(r.Warnings) > 0) &&
 		r.Trigger != TriggerManual && prev.Trigger != TriggerManual
 }
@@ -519,11 +522,17 @@ func (s *Store) PrecheckRan(r *Run) bool {
 	case r.Status == StatusPrecheckError, r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonPrecheck),
 		r.Status == StatusSkipped && r.Reason == ReasonCircuit:
 		return true
-	case r.Status == StatusSucceeded, r.Status == StatusFailed, r.Status == StatusSkipped && strings.HasPrefix(r.Reason, ReasonUnapproved):
+	case r.Status == StatusSucceeded, r.Status == StatusFailed, r.StoppedByOwner():
 		_, err := os.Stat(filepath.Join(s.RunDir(r), "precheck.log"))
 		return err == nil
 	}
 	return false
+}
+
+func (r *Run) StoppedByOwner() bool {
+	return r.Status == StatusSkipped && slices.ContainsFunc([]string{ReasonUnapproved, ReasonPaused, ReasonWithdrawn, ReasonNoCommand}, func(reason string) bool {
+		return strings.HasPrefix(r.Reason, reason)
+	})
 }
 
 func (r *Run) PrecheckRanAt() time.Time {
