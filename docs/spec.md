@@ -552,7 +552,10 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 usage.
 
 - `ags add <path> [--name slug]`, `ags remove <project>`,
-  `ags projects`
+  `ags projects`. `ags add` and `ags remove` change
+  `projects.yml` under a lock (`registry.lock` in the state directory),
+  on its content at that moment, so that two at once lose nothing. An
+  edit by hand takes no lock.
 - `ags validate [path]`: schema of both files, prompt files present,
   command names known, local file ignored, `{precheck.output}` only
   where there is a precheck, next 3 occurrences of each job. Works on
