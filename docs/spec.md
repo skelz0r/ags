@@ -1331,13 +1331,16 @@ last 24 h:
       rate limit. The daemon stops there without trying the other
       items, logs it once and retries 5 minutes later;
     - a refusal of this item: exit 2 of the client (usage error, such
-      as a target), or any other failure, an HTTP 500 included. The
+      as a target), an item the system cannot pass to the client (its
+      arguments too long), or any other failure, an HTTP 500 included. The
       next items go out in the same tick. The refused one is recorded
       in `state.json` (`navette_refused`), logged once per reason,
       listed by `ags attention` and `ags doctor`, and tried again
       after an hour, or at once when its status or the problem behind
       it changes. It is forgotten once posted or once its problem is
       gone.
+    A description over 100,000 bytes (navette takes 100,000
+    characters) is cut with a note, and NUL bytes are dropped.
     The client exits 1 for both, so an outage is told by the start of
     its message; a message ags does not know counts as a refusal, which
     costs one attempt per item instead of silencing the inbox.
