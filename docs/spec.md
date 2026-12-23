@@ -599,7 +599,11 @@ usage.
   an unreadable file: a precheck tests its output, never its exit
   code (`new=$(ags seen < ids) && test -n "$new" && echo "$new"`).
   Prechecks and commands find the `ags` binary of the daemon that
-  started them first in their `PATH`.
+  started them first in their `PATH`, which holds absolute entries
+  only, as for every program ags starts: a relative one would name a
+  directory of the project, whose programs no approval shows. With no
+  absolute entry, it is the system's directories. A `PATH`
+  set in the `env` of a command is yours and kept as written.
   A key the job's agent snoozed (`ags snooze`) is neither printed
   nor remembered while its snooze lasts; once it ends, a date of the
   key from before the snooze was set no longer counts, so the key
@@ -709,7 +713,8 @@ usage.
   and snoozed signals of every job, with since when, until when and
   the reason.
 - `ags install`, `ags uninstall`: the service (LaunchAgent on macOS,
-  systemd user unit on Linux, with the PATH of the installing shell)
+  systemd user unit on Linux, with the PATH of the installing shell,
+  less its entries that are not absolute, which `install` lists)
   and skills linked into `~/.claude/skills`. The
   skills are embedded in the binary and copied to `skills/` in the
   state directory, which the links point to. `install` also writes a

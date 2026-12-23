@@ -57,6 +57,8 @@ type App struct {
 	paths   paths.Paths
 	reader  *bufio.Reader
 	machine *config.Machine
+
+	relativePath []string
 }
 
 type Error struct {
@@ -130,7 +132,14 @@ func init() {
 	}
 }
 
+const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 func Main(args []string, openTUI func(*App) error) int {
+	searchPath, relative := paths.AbsoluteOnly(os.Getenv("PATH"))
+	if searchPath == "" {
+		searchPath = systemPath
+	}
+	os.Setenv("PATH", searchPath)
 	app := &App{
 		Getenv:  os.Getenv,
 		Stdin:   os.Stdin,
@@ -141,6 +150,8 @@ func Main(args []string, openTUI func(*App) error) int {
 		Width:   func() int { return terminalWidth(os.Stdout.Fd()) },
 		Exe:     os.Executable,
 		OpenTUI: openTUI,
+
+		relativePath: relative,
 	}
 	app.Notifier = notify.Desktop{Machine: func() *config.Machine {
 		m, _ := config.LoadMachine(paths.FromEnv().MachineConfig())
