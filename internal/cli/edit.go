@@ -438,7 +438,7 @@ func (a *App) deleteJob(args []string) (result, error) {
 	if _, err := a.writeEdits(t, edits, []string{t.job.File, t.project.LocalFile}); err != nil {
 		return result{}, err
 	}
-	if err := a.forgetCursors(func(key string) bool { return key == t.job.Key() }); err != nil {
+	if err := a.forgetJobs(func(key string) bool { return key == t.job.Key() }); err != nil {
 		return result{}, err
 	}
 	return result{data: map[string]any{"deleted": t.job.Key(), "file": t.job.File}, text: "deleted " + t.job.Key() + " from " + t.job.File}, nil

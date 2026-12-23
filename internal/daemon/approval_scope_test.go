@@ -7,9 +7,39 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/skelz0r/ags/internal/agstest"
 )
+
+func TestARemovedProjectLeavesNoApprovalToTheNextOneOfItsName(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.Register()
+	other := filepath.Join(w.Root, "other")
+	w.Write(filepath.Join(other, ".ags.yml"), everyMinute)
+
+	w.MustCLI("remove", "proj")
+	w.MustCLI("add", other, "--name", "proj")
+	w.TickEvery(w.Daemon(), At(19, 9, 59, 30), At(19, 10, 1, 0), 30*time.Second)
+
+	if got := Statuses(w.Runs()); strings.Join(got, ",") != "skipped (unapproved) x2" {
+		t.Fatalf("expected the jobs of the other directory to wait for approval, got %v", got)
+	}
+}
+
+func TestADeletedJobWrittenAgainNeedsANewApproval(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.Register()
+	w.MustCLI("delete", "proj/check", "--yes")
+	w.SharedFile(everyMinute)
+	w.TickEvery(w.Daemon(), At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+
+	if got := Statuses(w.Runs()); strings.Join(got, ",") != "skipped (unapproved)" {
+		t.Fatalf("expected the job to wait for approval, got %v", got)
+	}
+}
 
 func TestALocalFileThatGitRemovesWhileItIsReadRunsNothing(t *testing.T) {
 	w := New(t)

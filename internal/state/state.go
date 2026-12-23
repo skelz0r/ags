@@ -188,6 +188,11 @@ func (s *State) ForgetCursor(key string) {
 	delete(s.Unavailable, key)
 }
 
+func (s *State) ForgetApproval(key string) {
+	delete(s.Approvals, key)
+	delete(s.Notified, "unapproved:"+key)
+}
+
 func (s *State) Approved(j *config.Job) bool {
 	if !j.NeedsApproval() {
 		return true

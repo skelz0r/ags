@@ -78,6 +78,12 @@ func (a *App) add(args []string) (result, error) {
 		if err := unregistered(reg, *name, dir); err != nil {
 			return err
 		}
+		if err := store.Update(func(st *state.State) error {
+			forgetApprovals(st, ofProject(*name))
+			return nil
+		}); err != nil {
+			return err
+		}
 		reg.Add(config.Entry{Name: *name, Path: dir})
 		return nil
 	})
@@ -164,7 +170,7 @@ func (a *App) remove(args []string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	if err := a.forgetCursors(func(key string) bool { return strings.HasPrefix(key, name+"/") }); err != nil {
+	if err := a.forgetJobs(ofProject(name)); err != nil {
 		return result{}, err
 	}
 	running, err := a.runningIn(name)
@@ -204,7 +210,19 @@ func (a *App) readableState() error {
 	return err
 }
 
-func (a *App) forgetCursors(matches func(key string) bool) error {
+func ofProject(name string) func(key string) bool {
+	return func(key string) bool { return strings.HasPrefix(key, name+"/") }
+}
+
+func forgetApprovals(st *state.State, matches func(key string) bool) {
+	for key := range st.Approvals {
+		if matches(key) {
+			st.ForgetApproval(key)
+		}
+	}
+}
+
+func (a *App) forgetJobs(matches func(key string) bool) error {
 	store, err := a.store()
 	if err != nil {
 		return err
@@ -215,6 +233,7 @@ func (a *App) forgetCursors(matches func(key string) bool) error {
 				st.ForgetCursor(key)
 			}
 		}
+		forgetApprovals(st, matches)
 		return nil
 	})
 }

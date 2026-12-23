@@ -467,6 +467,10 @@ machine without you seeing it.
   and `ags approve <project>`. Notifications are sent in the background,
   one after the other: a slow desktop does not hold the schedule. A
   daemon that stops sends those left first.
+- `ags remove` and `ags delete` forget the approvals of the jobs they
+  take out, and `ags add` those left under the name it registers: an
+  approval never passes to another directory, nor to a job written again
+  later.
 - Approving shows the diff against the last approved version, or the
   whole job the first time: added lines in green, removed ones in red,
   as in the TUI. Colors only on a terminal, without `NO_COLOR`; `--json`
