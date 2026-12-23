@@ -64,3 +64,12 @@ func TestATextThatWaitsAgainAfterTheJobRanIsNotifiedAgain(t *testing.T) {
 		t.Fatalf("expected each wait notified, got %d notification(s)", got)
 	}
 }
+
+func TestAddWithoutATerminalPrintsTheLocalFileItRefuses(t *testing.T) {
+	w := New(t)
+	w.SharedFile(dormant)
+	w.LocalFile(mineEveryMinute)
+	if res := w.CLI("add", w.ProjectDir, "--name", "proj"); res.Exit != 2 || !strings.Contains(res.Stdout, "Mine.") {
+		t.Fatalf("expected the file printed with the refusal, got %d %q", res.Exit, res.Stdout)
+	}
+}

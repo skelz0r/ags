@@ -24,5 +24,5 @@ func (s *State) CheckLocal(p *config.Project) config.Issues {
 	if !slices.Contains(s.RefusedLocal[p.LocalFile], p.LocalSum) {
 		return nil
 	}
-	return config.Issues{{File: p.LocalFile, Message: fmt.Sprintf("git tracked this same content before, so you may not have written it: ags approve %s shows it and puts it in service", p.Name)}}
+	return config.Issues{{File: p.LocalFile, Message: fmt.Sprintf("git tracked this same content before, so you may not have written it: ags approve %s shows it and puts it in service, or ags add when the project is not registered", p.Name)}}
 }

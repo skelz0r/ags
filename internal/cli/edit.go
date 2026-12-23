@@ -345,8 +345,9 @@ func (a *App) refusedLocal(spec string) (*config.Project, error) {
 func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (result, error) {
 	view := approvalView{Job: p.Name + "/" + config.LocalFileName, First: true, Diff: diff.ApprovalLines("", p.LocalReview), Note: "git tracked this same content before, you may not have written it", Fingerprint: p.LocalReviewFingerprint()}
 	data := map[string]any{"approved": []string{}, "pending": []approvalView{view}}
+	text := fmt.Sprintf("--- %s\n%s\n%s\n", view.Job, view.Note, view.Diff)
 	refuse := func(code string, exit int, message string) (result, error) {
-		return result{}, &Error{Code: code, Message: message, exit: exit, data: data}
+		return result{text: a.wrap(text)}, &Error{Code: code, Message: message, exit: exit, data: data}
 	}
 	switch {
 	case a.dispatched():
@@ -354,7 +355,6 @@ func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (re
 	case reviewed != "" && !sameFingerprints([]string{view.Fingerprint}, strings.Split(reviewed, ",")):
 		return refuse(CodeError, ExitError, config.LocalFileName+" changed since it was reviewed: review it again")
 	}
-	text := fmt.Sprintf("--- %s\n%s\n%s\n", view.Job, view.Note, view.Diff)
 	if !yes {
 		if !a.interactive() {
 			return refuse(CodeUsage, ExitInvalid, config.LocalFileName+" to approve: read it and pass --yes")

@@ -20,7 +20,7 @@ const (
 	gitTimeout           = 10 * time.Second
 	gitFatal             = 128
 	staleIndexLock       = 10 * time.Minute
-	trackedLocalFile     = "tracked by git as %[1]q, so a pull could make it run without your approval: git rm --cached %[1]q from %[2]s, add it to .gitignore, then ags approve shows it and puts it back in service"
+	trackedLocalFile     = "tracked by git as %[1]q, so a pull could make it run without your approval: git rm --cached %[1]q from %[2]s, add it to .gitignore, then ags approve shows it and puts it back in service, or ags add when the project is not registered"
 	trackedDirectoryLink = "the project directory goes through %[1]q, a link git tracks in %[2]s, so a pull could lead it to another local file: register the project by its real path"
 )
 

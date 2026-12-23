@@ -819,7 +819,7 @@ usage.
   every other item fails it. A check's detail gives its kind, the
   start of the series as a date and the run to `ags show`, never a
   relative time, so the same problem reads the same at each call.
-- `ags attention`: what waits for you, read-only, the TUI's home
+- `ags attention`: what waits for you, it changes no job, the TUI's home
   screen. One item per job and kind, a series counted once (20
   `precheck_error` of a job are one item, `failing since 3d, x20`),
   most urgent kind first, then newest:

@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/skelz0r/ags/internal/cli"
+	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/paths"
 )
@@ -387,7 +388,11 @@ func (m *model) updateKey(key string) tea.Cmd {
 				reviewed = append(reviewed, p.Fingerprint)
 			}
 			m.back()
-			return m.run("approved", "approve", target, "--yes", "--fingerprints", strings.Join(reviewed, ","))
+			message := "approved"
+			if strings.HasSuffix(m.approve[0].Job, "/"+config.LocalFileName) {
+				message = "local file accepted, its jobs may still wait for approval"
+			}
+			return m.run(message, "approve", target, "--yes", "--fingerprints", strings.Join(reviewed, ","))
 		}
 	}
 	return nil
