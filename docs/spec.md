@@ -104,7 +104,7 @@ preprompt: |
 
 commands:
   claude:
-    argv: ["claude", "-p", "--model", "claude-opus-5-5", "--output-format", "json"]
+    argv: ["claude", "-p", "--setting-sources", "user", "--model", "claude-opus-5-5", "--output-format", "json"]
     stdin: prompt
     timeout: 45m
   handoff:
@@ -628,11 +628,17 @@ usage.
   and skills linked into `~/.claude/skills`. The
   skills are embedded in the binary and copied to `skills/` in the
   state directory, which the links point to. `install` also writes a
-  starter machine config when there is none.
+  starter machine config when there is none, whose `claude` command
+  carries `--setting-sources user` (see [Security](#security)); an
+  existing config is never edited.
 - `ags daemon`: the foreground loop the service runs.
 - `ags doctor`: service loaded (running, on Linux), daemon alive, last tick, every
   project path present and its files valid, every command's program
-  found, then one check per item of `ags attention` other than
+  found, a `warn` for each command that starts `claude` (its program,
+  past an `env`, has a name ending in `claude`; `-p` or not, since its
+  output is never a terminal) and chooses no setting source,
+  `--setting-sources`, `--bare` and `--safe-mode` being the choices (see
+  [Security](#security)), then one check per item of `ags attention` other than
   `daemon`, `config` and `unapproved` (already checked above): the
   same derivation as the TUI and the inbox, so the three never
   disagree. `missed`, `machine` and the advisory signals print `warn`
@@ -1338,6 +1344,16 @@ What follows from it:
   credentials (gh token, SSH keys, cloud CLIs). A prompt injected
   through an issue body, a PR comment or a dependency README can make
   it push, open issues, or send files out, and nobody sees it happen.
+- **The project's agent configuration is code too, and approval covers
+  it only when the job lists it in `approve_files`.** `claude -p` runs
+  the hooks of the project's `.claude/settings.json` and `.claude/settings.local.json` and the
+  servers of its `.mcp.json` with no trust prompt. The starter command
+  passes `--setting-sources user`, which leaves them out and keeps
+  yours, at the price of the project's `CLAUDE.md`, skills and
+  permissions; its preprompt tells the agent to read `CLAUDE.md`, as
+  text. A command that names other sources is your choice. One that names
+  none gets a warning of `ags doctor`. ags sees the argv only: what a
+  hand-off script or another agent loads is theirs to restrict.
 - **A precheck's output is outside text inside the prompt.**
   `{precheck.output}` puts what the precheck printed (error titles,
   advisory texts, commit messages) in the prompt of an agent holding

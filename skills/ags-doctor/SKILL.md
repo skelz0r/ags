@@ -23,6 +23,11 @@ Read before concluding; every command accepts `--json`.
      `slow_precheck`) do not fail the command: a skip without reason,
      skips carrying warnings, mostly `nothing`/`blocked` reports, a
      precheck near its timeout;
+   - `project settings <command>` (`warn`): this `claude` command
+     may run the hooks and MCP servers committed in the project, which
+     the approval shows only when `approve_files` lists them. The fix is in the machine config, the user's call:
+     `--setting-sources user`, which also leaves out the project's
+     `CLAUDE.md` and skills, or the sources they accept;
    - `circuit_open`: the job reached its ceiling of hand-offs over
      24 h and the daemon stopped handing off; its precheck still runs
      and records `skipped (circuit open)`. Find why it loops (often a

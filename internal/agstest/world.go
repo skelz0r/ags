@@ -208,6 +208,7 @@ func (w *World) CLI(args ...string) Result {
 		Stderr:   &stderr,
 		Now:      func() time.Time { return w.Now },
 		Notifier: w.Notes,
+		Exe:      func() (string, error) { return filepath.Join(w.Root, "bin", "ags"), nil },
 	}
 	res := Result{Exit: app.Run(args)}
 	res.Stdout, res.Stderr = stdout.String(), stderr.String()

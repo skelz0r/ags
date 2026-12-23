@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +33,31 @@ type Command struct {
 }
 
 func (c *Command) Reports() bool { return c.ReportWithin > 0 }
+
+func (c *Command) LoadsProjectSettings() bool {
+	argv := withoutEnv(c.Argv)
+	if len(argv) == 0 || !strings.HasSuffix(filepath.Base(argv[0]), "claude") {
+		return false
+	}
+	return !slices.ContainsFunc(argv[1:], func(arg string) bool {
+		name, _, _ := strings.Cut(arg, "=")
+		return name == "--setting-sources" || name == "--bare" || name == "--safe-mode"
+	})
+}
+
+func withoutEnv(argv []string) []string {
+	if len(argv) == 0 || filepath.Base(argv[0]) != "env" {
+		return argv
+	}
+	rest := argv[1:]
+	for len(rest) > 0 && (strings.HasPrefix(rest[0], "-") || strings.Contains(rest[0], "=")) {
+		if rest[0] == "-u" && len(rest) > 1 {
+			rest = rest[1:]
+		}
+		rest = rest[1:]
+	}
+	return rest
+}
 
 type Notifications struct {
 	On       []string

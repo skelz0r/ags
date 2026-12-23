@@ -438,7 +438,10 @@ precheck, overlap after dispatch.
   - `--bare` skips hooks, skills, plugins, MCP and CLAUDE.md and needs
     an API key (no OAuth). Without it, `-p` runs the repo's
     `.claude/settings.json` hooks and `.mcp.json` servers without a
-    trust dialog.
+    trust dialog (still true on 2.1.357, where `--setting-sources user`
+    leaves both out, along with the project's CLAUDE.md and skills, and
+    keeps the user's hooks and MCP servers; `--strict-mcp-config` alone
+    leaves the hooks).
   - Init event reports `mcp_server_errors` and `plugin_errors`: a run
     can be failed when a server did not load.
 - Sandbox ([docs](https://code.claude.com/docs/en/sandboxing)): off by
