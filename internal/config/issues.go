@@ -6,6 +6,13 @@ import (
 	"strings"
 )
 
+const (
+	maxIssues      = 50
+	messageStart   = 300
+	messageEnd     = 200
+	messageElision = " […] "
+)
+
 type Issue struct {
 	File    string `json:"file"`
 	Line    int    `json:"line,omitempty"`
@@ -36,5 +43,30 @@ func (is Issues) Transient() bool {
 }
 
 func (is *Issues) add(file string, line int, format string, args ...any) {
-	*is = append(*is, Issue{File: file, Line: line, Message: fmt.Sprintf(format, args...)})
+	if len(*is) <= maxIssues {
+		is.push(Issue{File: file, Line: line, Message: shortened(fmt.Sprintf(format, args...))})
+	}
+}
+
+func (is *Issues) merge(others Issues) {
+	for _, issue := range others {
+		is.push(issue)
+	}
+}
+
+func (is *Issues) push(issue Issue) {
+	switch {
+	case len(*is) < maxIssues:
+		*is = append(*is, issue)
+	case len(*is) == maxIssues:
+		*is = append(*is, Issue{File: issue.File, Message: fmt.Sprintf("more than %d problems, the others are not listed", maxIssues)})
+	}
+}
+
+func shortened(message string) string {
+	runes := []rune(message)
+	if len(runes) <= messageStart+messageEnd {
+		return message
+	}
+	return string(runes[:messageStart]) + messageElision + string(runes[len(runes)-messageEnd:])
 }

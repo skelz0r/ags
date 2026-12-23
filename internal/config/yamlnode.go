@@ -50,6 +50,11 @@ func parseDocument(file string, data []byte) (*yaml.Node, Issues) {
 
 func duplicateKeys(file string, node *yaml.Node) Issues {
 	var issues Issues
+	issues.addDuplicateKeys(file, node)
+	return issues
+}
+
+func (is *Issues) addDuplicateKeys(file string, node *yaml.Node) {
 	if node.Kind == yaml.MappingNode {
 		firstLines := map[string]int{}
 		for _, p := range pairsOf(node) {
@@ -57,16 +62,15 @@ func duplicateKeys(file string, node *yaml.Node) Issues {
 				continue
 			}
 			if line, seen := firstLines[p.key.Value]; seen {
-				issues.add(file, p.key.Line, "duplicate key %q, already defined at line %d", p.key.Value, line)
+				is.add(file, p.key.Line, "duplicate key %q, already defined at line %d", p.key.Value, line)
 				continue
 			}
 			firstLines[p.key.Value] = p.key.Line
 		}
 	}
 	for _, child := range node.Content {
-		issues = append(issues, duplicateKeys(file, child)...)
+		is.addDuplicateKeys(file, child)
 	}
-	return issues
 }
 
 func pairsOf(node *yaml.Node) []pair {

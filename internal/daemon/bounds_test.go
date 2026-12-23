@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,15 @@ func refused(t *testing.T, w *World, message string) {
 	case <-time.After(refusedWithin):
 		t.Fatalf("expected a refusal within %s", refusedWithin)
 	}
+}
+
+func manyJobs(count int, fields string) string {
+	var b strings.Builder
+	b.WriteString("version: 1\ntimezone: Europe/Paris\njobs:\n")
+	for i := range count {
+		fmt.Fprintf(&b, "  job-%d: {schedule: \"* * * * *\", prompt: Check.%s}\n", i, fields)
+	}
+	return b.String()
 }
 
 func TestAFileThatIsNotRegularIsRefusedWithoutBeingRead(t *testing.T) {
@@ -82,6 +92,76 @@ func TestAGitEntryThatIsNotAFileNorADirectoryIsIgnored(t *testing.T) {
 		}
 	case <-time.After(refusedWithin):
 		t.Fatal("expected an answer without reading the device")
+	}
+}
+
+func TestASharedFilePastALimitIsAConfigErrorWithAShortMessage(t *testing.T) {
+	const long = 70 * 1024
+	longKey := strings.Repeat("k", 1000)
+	for name, c := range map[string]struct {
+		shared  string
+		message string
+	}{
+		"a file too long":           {everyMinute + strings.Repeat("# comment\n", long/10), "over 64 KiB"},
+		"a prompt file too long":    {strings.Replace(everyMinute, "prompt: Check.", "prompt_file: long.md", 1), "over 64 KiB"},
+		"a preprompt file too long": {everyMinute + "preprompt_file: long.md\n", "over 64 KiB"},
+		"too many jobs":             {manyJobs(101, ""), "101 jobs, at most 100"},
+		"too many approved files":   {jobCallingAScript("[" + strings.Repeat("a,", 33) + "]"), "33 files, at most 32"},
+		"a file approved twice":     {jobCallingAScript("[bin/check, bin/check]"), "listed twice"},
+		"too much to approve in all": {manyJobs(100, "") + "preprompt: " + strings.Repeat("p", 20*1024) + "\n",
+			"over 1024 KiB to approve"},
+		"a script approved under two spellings": {jobCallingAScript("[bin/check, ./bin/check]"), "listed twice"},
+		"too much to approve in jobs that fail": {manyJobs(100, ", approve_files: [long-enough.sh, missing.sh]"),
+			"over 1024 KiB to approve"},
+		"more problems than listed": {"version: 1\njobs:\n  ? " + longKey + "\n  : {" + strings.Repeat("a: 1, ", 5000) + "}\n",
+			"more than 50 problems"},
+		"repeated keys under many levels": {everyMinute + "deep: " + strings.Repeat("[", 5000) + "{" + strings.Repeat("a,", 10000) + "}" + strings.Repeat("]", 5000) + "\n",
+			"more than 50 problems"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.Write("long.md", strings.Repeat("a", long))
+			w.Write("bin/check", "true\n")
+			w.Write("long-enough.sh", strings.Repeat("a", 60*1024))
+			w.SharedFile(c.shared)
+			refused(t, w, c.message)
+		})
+	}
+}
+
+func TestTheLimitsLeaveRoomForAHundredJobs(t *testing.T) {
+	w := New(t)
+	w.SharedFile(manyJobs(100, ""))
+	w.Register()
+	var listed struct{ Jobs []struct{} }
+	w.CLI("jobs", "--json").Decode(t, &listed)
+	if len(listed.Jobs) != 100 {
+		t.Fatalf("expected every job loaded, got %d", len(listed.Jobs))
+	}
+}
+
+func TestALongProblemKeepsItsStartAndItsReason(t *testing.T) {
+	w := New(t)
+	w.SharedFile("version: 1\njobs:\n  ? " + strings.Repeat("k", 5000) + "\n  : {schedule: \"@daily\", prompt: Check.}\n")
+	res := w.CLI("validate", w.ProjectDir)
+	out := res.Stdout + res.Stderr
+	for _, kept := range []string{`invalid job name "kkk`, " […] ", "use [a-z0-9-], at most 40 characters"} {
+		if !strings.Contains(out, kept) {
+			t.Fatalf("expected %q kept, got %.900s", kept, out)
+		}
+	}
+	if strings.Contains(out, strings.Repeat("k", 400)) {
+		t.Fatalf("expected the name cut, got %.900s", out)
+	}
+}
+
+func TestAMachineCommandThatIsInvalidPastTheListedProblemsIsNotUsable(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.Register()
+	w.Write(w.Paths.MachineConfig(), "commands:\n  noisy:\n    argv: [\"true\"]\n"+strings.Repeat("    ? [a]\n    : 1\n", 60)+"  last:\n    stdin: none\n")
+	if res := w.CLI("doctor"); res.Exit == 0 || !strings.Contains(res.Stdout+res.Stderr, "more than 50 problems") {
+		t.Fatalf("expected the machine config refused, got %d %.900s%.900s", res.Exit, res.Stdout, res.Stderr)
 	}
 }
 

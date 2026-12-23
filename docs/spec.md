@@ -287,6 +287,23 @@ templated, preprompts included.
 A project file holds no command, only a command name: whatever a repo
 contains, it cannot choose what program runs on the machine.
 
+The daemon loads every project in one loop, before any approval, so what
+a project makes it read is bounded. Past a limit the project is in
+config error, like any invalid file, and the others keep running:
+
+| What | Limit |
+|---|---|
+| `.ags.yml`, `.ags.local.yml`, each `prompt_file`, `preprompt_file` and file of `approve_files` | 64 KiB, and a regular file once links are resolved: a device, a pipe or a directory is refused without being read |
+| jobs in one file | 100 |
+| `approve_files` of one job | 32, each listed once |
+| what the shared jobs of one project give to approve, added up (the preprompt counts for each job) | 1 MiB |
+| problems listed for one project | 50, then a line saying there are more, besides what git answers about the local file; each message cut in its middle past 500 characters |
+
+A file named by the local config has the same limits: a versioned one
+can change with a pull. What ags writes itself (`ags new`, `pause`,
+`resume`, `delete`, a fix from the inbox) is refused when it would pass
+them; a file saved in `ags edit` is yours, and validated after.
+
 ## Local config: `.ags.local.yml`
 
 Same schema, `version` optional, never versioned. It is read after the
@@ -382,7 +399,7 @@ machine without you seeing it.
 - A script of the repo that the precheck or the agent runs is not part of
   that text: with `precheck: sh bin/check`, a pull that changes
   `bin/check` runs it unasked. `approve_files: [bin/check]` adds the
-  content of each file, 64 KiB at most, to the fingerprint and to the
+  content of each file, 64 KiB at most, 32 files at most, to the fingerprint and to the
   diff, the inbox included. ags cannot know what a shell line calls: a
   file left out, or called by a declared one, is not covered.
   - The files follow the rule of `prompt_file`: inside the project,

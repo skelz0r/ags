@@ -178,7 +178,7 @@ func (m *Machine) loadCommands(node *yaml.Node) Issues {
 			continue
 		}
 		stdinSet := false
-		before := len(issues)
+		var found Issues
 		for _, f := range pairsOf(p.value) {
 			var err error
 			switch f.key.Value {
@@ -211,24 +211,25 @@ func (m *Machine) loadCommands(node *yaml.Node) Issues {
 					}
 				}
 			default:
-				issues.add(m.Path, f.key.Line, "command %q: unknown key %q", c.Name, f.key.Value)
+				found.add(m.Path, f.key.Line, "command %q: unknown key %q", c.Name, f.key.Value)
 			}
 			if err != nil {
-				issues.add(m.Path, f.key.Line, "command %q: %s: %v", c.Name, f.key.Value, err)
+				found.add(m.Path, f.key.Line, "command %q: %s: %v", c.Name, f.key.Value, err)
 			}
 		}
 		if len(c.Argv) == 0 {
-			issues.add(m.Path, c.Line, "command %q: argv is required", c.Name)
+			found.add(m.Path, c.Line, "command %q: argv is required", c.Name)
 		}
 		if c.PromptArg {
 			if !stdinSet {
 				c.Stdin = StdinNone
 			}
 			if !strings.Contains(strings.Join(c.Argv, "\x00"), "{prompt}") {
-				issues.add(m.Path, c.Line, "command %q: prompt_arg needs {prompt} in argv", c.Name)
+				found.add(m.Path, c.Line, "command %q: prompt_arg needs {prompt} in argv", c.Name)
 			}
 		}
-		if len(issues) == before {
+		issues.merge(found)
+		if len(found) == 0 {
 			m.Commands[c.Name] = c
 		}
 	}

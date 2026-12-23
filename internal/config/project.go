@@ -26,6 +26,9 @@ const (
 	DefaultCatchUp = 12 * time.Hour
 
 	DefaultOutageTolerance = 30 * time.Minute
+
+	maxJobs           = 100
+	approvalTextLimit = 1024 * 1024
 )
 
 var jobName = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
@@ -111,6 +114,14 @@ type Loader struct {
 	Overrides       map[string][]byte
 	SkipIgnoreCheck bool
 	snapshot        map[string]*snapshotFile
+	toApprove       *int
+}
+
+func (l Loader) countToApprove(size int) error {
+	if *l.toApprove += size; *l.toApprove > approvalTextLimit {
+		return errTooMuchToApprove
+	}
+	return nil
 }
 
 type snapshotFile struct {
@@ -137,7 +148,7 @@ func (l Loader) read(path string) ([]byte, bool, error) {
 }
 
 func (l Loader) Load(name, dir string) (*Project, Issues) {
-	l.snapshot = map[string]*snapshotFile{}
+	l.snapshot, l.toApprove = map[string]*snapshotFile{}, new(int)
 	p := &Project{
 		Name:       name,
 		Dir:        dir,
@@ -152,15 +163,15 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 	}
 	shared, sharedIssues := l.parseFile(p.SharedFile, true)
 	local, localIssues := l.parseFile(p.LocalFile, false)
-	issues = append(issues, sharedIssues...)
-	issues = append(issues, localIssues...)
+	issues.merge(sharedIssues)
+	issues.merge(localIssues)
 	if local.Exists {
 		issues = append(issues, l.checkUntracked(p)...)
 	}
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	issues = append(issues, l.resolve(p, shared, local)...)
+	issues.merge(l.resolve(p, shared, local))
 	if local.Exists && !l.SkipIgnoreCheck {
 		p.checkIgnored()
 	}
@@ -187,7 +198,7 @@ func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
 	if parseIssues != nil {
 		return rf, parseIssues
 	}
-	issues = append(issues, duplicateKeys(path, root)...)
+	issues.merge(duplicateKeys(path, root))
 	scalarField := func(p pair) *field {
 		s, err := scalarString(p.value)
 		if err != nil {
@@ -207,7 +218,7 @@ func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {
 		case "preprompt_file":
 			rf.PrepromptFile = scalarField(p)
 		case "jobs":
-			issues = append(issues, rf.parseJobs(p.value)...)
+			issues.merge(rf.parseJobs(p.value))
 		default:
 			issues.add(path, p.key.Line, "unknown key %q", p.key.Value)
 		}
@@ -230,6 +241,10 @@ func (rf *rawFile) parseJobs(node *yaml.Node) Issues {
 		issues.add(rf.Path, node.Line, "jobs: expected a mapping")
 		return issues
 	}
+	if count := len(node.Content) / 2; count > maxJobs {
+		issues.add(rf.Path, node.Line, "jobs: %d jobs, at most %d in a file", count, maxJobs)
+		return issues
+	}
 	for _, p := range pairsOf(node) {
 		job := &rawJob{Name: p.key.Value, Line: p.key.Line, Fields: map[string]field{}}
 		if !jobName.MatchString(job.Name) {
@@ -245,9 +260,7 @@ func (rf *rawFile) parseJobs(node *yaml.Node) Issues {
 				continue
 			}
 			if f.key.Value == approveFilesKey {
-				files, fileIssues := rf.parseApproveFiles(job.Name, f)
-				job.Files = files
-				issues = append(issues, fileIssues...)
+				job.Files = rf.parseApproveFiles(job.Name, f, &issues)
 				continue
 			}
 			if f.value.Kind != yaml.ScalarNode {
@@ -300,15 +313,18 @@ func (l Loader) resolve(p *Project, shared, local *rawFile) Issues {
 	}
 	var err error
 	if p.Preprompt, err = l.preprompt(p, shared); err != nil {
-		issues = append(issues, err.(Issues)...)
+		issues.merge(err.(Issues))
 	}
 	if p.LocalPreprompt, err = l.preprompt(p, local); err != nil {
-		issues = append(issues, err.(Issues)...)
+		issues.merge(err.(Issues))
 	}
 	for _, raw := range shared.Jobs {
 		override := local.job(raw.Name)
 		job, jobIssues := l.resolveJob(p, raw, override, shared.Path)
-		issues = append(issues, jobIssues...)
+		issues.merge(jobIssues)
+		if *l.toApprove > approvalTextLimit {
+			return issues
+		}
 		if job != nil {
 			p.Jobs = append(p.Jobs, job)
 		}
@@ -332,7 +348,7 @@ func (l Loader) resolve(p *Project, shared, local *rawFile) Issues {
 			continue
 		}
 		job, jobIssues := l.resolveJob(p, raw, nil, local.Path)
-		issues = append(issues, jobIssues...)
+		issues.merge(jobIssues)
 		if job != nil {
 			job.Origin = OriginLocal
 			p.Jobs = append(p.Jobs, job)
@@ -363,6 +379,8 @@ func (l Loader) preprompt(p *Project, rf *rawFile) (string, error) {
 }
 
 var errNotFound = errors.New("file not found")
+
+var errTooMuchToApprove = fmt.Errorf("the jobs up to this one have over %d KiB to approve (prompts, preprompt repeated for each job, prechecks, %s), too long to review", approvalTextLimit/1024, approveFilesKey)
 
 var errOutsideProject = errors.New("outside the project: a shared file only names files of its project, symbolic links resolved")
 
@@ -568,6 +586,12 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 		f := shared.Fields["prompt_file"]
 		issues.add(f.File, f.Line, "job %q: prompt_file %q: %v", job.Name, f.Value, err)
 		return nil, issues
+	}
+	if file == p.SharedFile {
+		if err := l.countToApprove(len(approvalText)); err != nil {
+			issues.add(job.File, job.Line, "job %q: %v", job.Name, err)
+			return nil, issues
+		}
 	}
 	job.ApprovalText = approvalText + contents
 	sum := sha256.Sum256([]byte(job.ApprovalText))
