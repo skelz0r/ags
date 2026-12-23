@@ -73,3 +73,23 @@ func TestValidatingOrAddingAReceivedProjectRunsNoProgramItsGitConfigurationNames
 		})
 	}
 }
+
+func TestAProjectDirectoryLaidOutAsABareRepositoryIsNotTakenAsTheRepository(t *testing.T) {
+	isolateGit(t)
+	w := New(t)
+	dir := filepath.Join(w.ProjectDir, "sub")
+	gitIn(t, w.Root, "init", "-q", "--bare", dir)
+	marker := filepath.Join(w.Root, "ran")
+	gitIn(t, w.Root, "--git-dir", dir, "config", "core.fsmonitor", programLeaving(w, marker))
+	gitIn(t, w.Root, "--git-dir", dir, "config", "core.bare", "false")
+	gitIn(t, w.Root, "--git-dir", dir, "config", "core.worktree", dir)
+	w.Write("sub/.ags.yml", receivedJobs)
+	w.Write("sub/.ags.local.yml", "jobs: {}\n")
+
+	res := w.MustCLI("validate", dir)
+
+	refuteRan(t, marker)
+	if !strings.Contains(res.Stdout+res.Stderr, "cannot tell whether git ignores it") {
+		t.Fatalf("a repository git refuses to read must be told, got %q %q", res.Stdout, res.Stderr)
+	}
+}

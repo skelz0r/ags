@@ -319,7 +319,7 @@ jobs:
 ```
 
 `ags validate` and `ags doctor` warn when the local file is not ignored
-by git (`git check-ignore`).
+by git (`git check-ignore`), or when git fails to tell.
 
 A local file tracked by git is a config error everywhere the project is
 loaded, the daemon included: it runs without approval because you wrote

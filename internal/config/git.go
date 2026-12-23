@@ -207,8 +207,14 @@ func gitMessage(err error) string {
 	return err.Error()
 }
 
-func gitIgnored(dir, name string) bool {
-	_, err := git(dir, "check-ignore", "-q", name)
+func (p *Project) checkIgnored() {
+	_, err := git(p.Dir, "check-ignore", "-q", LocalFileName)
 	var exit *exec.ExitError
-	return !errors.As(err, &exit) || exit.ExitCode() != 1
+	switch {
+	case err == nil:
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		p.Warnings.add(p.LocalFile, 0, "not ignored by git: add %s to .gitignore", LocalFileName)
+	case !gitUnavailable(err):
+		p.Warnings.add(p.LocalFile, 0, "cannot tell whether git ignores it: %s", gitMessage(err))
+	}
 }
