@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -644,7 +645,7 @@ func precheckExit(r *state.Run) string {
 	case strings.HasPrefix(r.Reason, "precheck timeout after "):
 		return "timeout après " + strings.TrimPrefix(r.Reason, "precheck timeout after ")
 	case strings.HasPrefix(r.Reason, "start: "):
-		return "n'a pas pu démarrer : " + strings.TrimPrefix(r.Reason, "start: ")
+		return "n'a pas pu démarrer : " + inlineCode(strings.TrimPrefix(r.Reason, "start: "))
 	case r.ExitCode != nil && *r.ExitCode == 0:
 		return "exit 0, refusé par ags : " + r.Reason
 	case r.ExitCode == nil:
@@ -688,11 +689,11 @@ func failedDescription(key string, last *state.Run, since string, count int, tru
 }
 
 func failureCause(key string, r *state.Run) (what, todo string) {
-	took, exit, command := formatTook(problem.Duration(r)), describeExit(r), "`"+r.Command+"`"
+	took, exit, command := formatTook(problem.Duration(r)), describeExit(r), inlineCode(r.Command)
 	rerun := "relance avec `ags run " + key + "` pour vérifier."
 	switch problem.Cause(r) {
 	case problem.CauseNotStarted:
-		return "la commande " + command + " n'a pas pu démarrer (" + strings.TrimPrefix(r.Reason, "start: ") + ")",
+		return "la commande " + command + " n'a pas pu démarrer (" + inlineCode(strings.TrimPrefix(r.Reason, "start: ")) + ")",
 			"corrige la commande " + command + " dans la config machine (`ags doctor` vérifie que son programme est trouvé), puis " + rerun
 	case problem.CauseInterrupted:
 		return "le daemon s'est arrêté pendant le run (redémarrage, mise à jour d'ags, Mac éteint)",
@@ -733,10 +734,16 @@ func formatTook(d time.Duration) string {
 	return config.FormatDuration(d)
 }
 
+const longestFence = 80
+
+var unquotable = regexp.MustCompile("`{" + strconv.Itoa(longestFence) + ",}")
+
 var plainRef = regexp.MustCompile(`^(` +
-	`https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?([/?#][\p{L}\p{N}._~,@/?#&=%+:-]*[\p{L}\p{N}/])?` +
-	`|([A-Za-z]+ )?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9.-]*)?#[0-9]+` +
-	`|([A-Za-z]+ )?[0-9a-f]{7,40}(\.{2,3}[0-9a-f]{7,40})?` +
+	`([A-Za-z]+ )?(` +
+	`https?://[A-Za-z0-9]+(-+[A-Za-z0-9]+)*(\.[A-Za-z0-9]+(-+[A-Za-z0-9]+)*)+(:[0-9]+)?(/|[/?#][\p{L}\p{N}._~,@/?#&=%+:-]*[\p{L}\p{N}/])?` +
+	`|([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9]+(([._]|-+)[A-Za-z0-9]+)*)?#[0-9]+` +
+	`|[0-9A-Fa-f]{7,40}(\.{2,3}[0-9A-Fa-f]{7,40})?` +
+	`)` +
 	`)$`)
 
 func linkable(ref string) string {
@@ -754,7 +761,7 @@ func shorten(text string, limit int) string {
 }
 
 func inlineCode(text string) string {
-	text = diff.VisibleLine(text)
+	text = unquotable.ReplaceAllString(diff.VisibleLine(text), strings.Repeat("`", longestFence-1))
 	fence := strings.Repeat("`", longestBackticks(text)+1)
 	if strings.Contains(text, "`") {
 		return fence + " " + text + " " + fence
