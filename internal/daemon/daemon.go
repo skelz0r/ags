@@ -464,6 +464,7 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 		}
 		return dec
 	}
+	delete(st.Notified, "unapproved:"+key)
 	if d.isRunning(j) {
 		r := record(state.StatusSkipped, state.ReasonOverlap, due.Latest)
 		r.Trigger = trigger

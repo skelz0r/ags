@@ -68,7 +68,7 @@ func (a *App) action(args []string) (result, error) {
 		return result{}, failure(CodeStale, "%s cannot be loaded, nothing run: %v", act.Job, err)
 	}
 	current := t.job.Fingerprint
-	if act.Kind == state.ActionApprove && !st.Approved(t.job) {
+	if act.Kind == state.ActionApprove {
 		current = st.Review(t.job).Fingerprint
 	}
 	if current != act.Fingerprint {

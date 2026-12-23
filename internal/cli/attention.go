@@ -127,10 +127,10 @@ func (a *App) collectAttention() (Attention, error) {
 				continue
 			}
 			summary := "changed since its approval: review the diff"
-			if _, seen := st.Approvals[j.Key()]; !seen {
+			review := st.Review(j)
+			if review.First {
 				summary = "never approved"
 			}
-			review := st.Review(j)
 			if review.Note != "" {
 				summary = review.Note
 			}

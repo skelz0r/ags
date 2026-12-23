@@ -70,6 +70,9 @@ type Review struct {
 
 func (s *State) Review(j *config.Job) Review {
 	approval, seen := s.Approvals[j.Key()]
+	if approval.Origin == config.OriginLocal && (j.Shared() || s.leftSharedFile(j)) {
+		approval, seen = Approval{}, false
+	}
 	r := Review{Before: approval.Text, After: j.ApprovalText, First: !seen, Fingerprint: j.Fingerprint}
 	switch {
 	case s.leftSharedFile(j):
