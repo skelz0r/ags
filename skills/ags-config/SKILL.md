@@ -52,6 +52,9 @@ Edit the jobs of a project registered with `ags`. The reference is
      it in `~/.config/ags/config.yml` first. When the preprompt lacks
      the how, tell the user what to add to it rather than writing a
      local override;
+   - a job that follows a file of the repo (its `CLAUDE.md`, a skill
+     under `.claude/skills/`) says to read it, by its path: a command
+     with `--setting-sources user` loads none of them;
    - say what to do when there is nothing to report ("If there is
      nothing new, say so and stop");
    - long prompts go to `prompt_file: .ags/<job>.md`; in `.ags.yml` the

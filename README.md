@@ -306,17 +306,34 @@ default_command: claude
 
 preprompt: |
   This run was started by ags; nobody is watching. Do not ask
-  questions: if something blocks you, stop and say why.
+  questions: if something blocks you, stop and say why. Read the
+  CLAUDE.md of the project first, if it has one you were not given.
 
 commands:
   claude:
-    argv: ["claude", "-p", "--output-format", "json"]
+    argv: ["claude", "-p", "--setting-sources", "user", "--output-format", "json"]
     stdin: prompt
     timeout: 45m
   handoff:
     argv: ["~/bin/agent-handoff", "--cwd", "{project.path}"]
     stdin: prompt
 ```
+
+Keep `--setting-sources user`: without it, `claude -p` runs the hooks
+of the project's `.claude/settings.json` and the servers of its
+`.mcp.json` without asking, and `ags approve` does not show them unless
+the job lists them in `approve_files`. Your
+own hooks and MCP servers still load. The project's `CLAUDE.md`, skills
+and permissions do not, hence the line of the preprompt. If you accept
+what a project commits there, say so with
+`--setting-sources user,project` (`local` adds your own
+`.claude/settings.local.json`). `ags doctor` warns about a `claude`
+command that names no source: a config written by an older
+`ags install` has one, and ags never edits your config. It cannot see
+inside a hand-off script or a `sh -c` line: the agent it starts loads
+what it loads. Nor does the flag reach the sessions opened from the
+navette inbox: they start in the project with its agent configuration,
+see [Security](docs/spec.md#security).
 
 A run is over when the command exits. `claude -p` does the whole job;
 a hand-off script returns in seconds, and what the agent does next is

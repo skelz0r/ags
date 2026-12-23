@@ -27,11 +27,12 @@ const starterConfig = `default_command: claude
 
 preprompt: |
   This run was started by ags; nobody is watching. Do not ask
-  questions: if something blocks you, stop and say why.
+  questions: if something blocks you, stop and say why. Read the
+  CLAUDE.md of the project first, if it has one you were not given.
 
 commands:
   claude:
-    argv: ["claude", "-p", "--output-format", "json"]
+    argv: ["claude", "-p", "--setting-sources", "user", "--output-format", "json"]
     stdin: prompt
     timeout: 45m
 
@@ -223,6 +224,8 @@ func DaemonAlive(st *state.State, now time.Time) (bool, string) {
 	return true, fmt.Sprintf("pid %d, last tick %s ago", st.Daemon.PID, age)
 }
 
+const projectSettingsWarning = `claude may run the hooks and MCP servers committed in the project, which ags approve does not show unless approve_files lists them: add "--setting-sources", "user" to its argv, or name the sources you accept`
+
 func doctorCheckName(kind string) string {
 	switch kind {
 	case AttentionPrecheckError:
@@ -277,6 +280,9 @@ func (a *App) doctor(args []string) (result, error) {
 			add("command "+name, false, "%s not found in PATH", program)
 		} else {
 			add("command "+name, true, "%s", path)
+		}
+		if cmd.LoadsProjectSettings() {
+			checks = append(checks, check{Name: "project settings " + name, OK: true, Warn: true, Detail: projectSettingsWarning})
 		}
 	}
 	if m.HasChannel(config.ChannelNavette) {
