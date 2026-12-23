@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/skelz0r/ags/internal/diff"
 )
 
 const (
@@ -27,7 +29,7 @@ func (i Issue) String() string {
 	if i.Line > 0 {
 		where = fmt.Sprintf("%s:%d", i.File, i.Line)
 	}
-	return strings.Join(strings.Fields(where+": "+i.Message), " ")
+	return diff.Fold(where + ": " + i.Message)
 }
 
 type Issues []Issue

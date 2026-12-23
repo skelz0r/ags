@@ -66,7 +66,7 @@ func (a *App) complete(words []string) int {
 }
 
 func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	return diff.Fold(s)
 }
 
 func (a *App) candidates(before []string, current string) []candidate {
