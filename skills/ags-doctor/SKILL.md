@@ -128,10 +128,10 @@ run it names.
   gives; the daemon reposts the item with the result, or closes it,
   then closes this tab: archive nothing, close nothing.
 - Only the user can fix it (a credential, a paid account, a decision):
-  ask with `navette ask --key <key>` what you need, and change nothing
+  ask with `navette ask --key '<key>'` what you need, and change nothing
   else.
 - A health signal that is expected for this job (a watcher whose
   analyses rightly find nothing): do not loosen nor tighten the job,
-  say so with `navette ask --key <key>` and suggest « C’est normal
-  pour ce job ».
+  say so with `navette ask --key '<key>'` and suggest « C’est normal
+  pour ce job (<signal>) ».
 - Never archive nor repost the item: the daemon owns it.
