@@ -436,7 +436,17 @@ machine without you seeing it.
   as written is U+FE0F after a symbol it turns into an emoji, and a text
   that already reads `<U+` or `<0x` gets its `<` written `<U+003C>`, as
   the mark of a wrapped line (`↪`) gets its own. The
-  TUI wraps long lines (`↪`) instead of cutting them. The fingerprint covers the text as written, not as shown.
+  TUI, `ags add` and `ags approve` wrap long lines to the window, with a
+  mark (`↪`). The fingerprint covers the text as written, not as shown.
+- Every line of a precheck, a prompt or a file is indented under its
+  header, a precheck of one line excepted, which follows it: no content
+  can pass for a header or for another job. The diff compares each part
+  of the job with itself: a line moved from the prompt to the precheck
+  shows as removed and added. A text approved in an earlier layout that
+  leaves its parts ambiguous is shown whole, removed then added.
+- Before their question, `ags add` and `ags approve` repeat for each job
+  how many lines there are to review above and the length of the precheck
+  that runs, since the start may have scrolled away.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.
@@ -1190,8 +1200,8 @@ last 24 h:
     that `ags approve <project>/<job>` shows the diff and approves it,
     followed by that diff in a `diff` code block, which navette folds
     and colours: the lines changed since the last approval with three
-    lines of context, in hunks headed `@@ -a,b +c,d @@`, the whole job
-    as added lines the first time. The fence is longer than any
+    lines of context, in hunks headed `@@ -a,b +c,d @@ <part of the
+    job>`, the whole job as added lines the first time. The fence is longer than any
     backtick run of the diff; past 20,000 characters the diff is cut at
     a line boundary and a note points to `ags approve` for the rest.
     It ends with what the inbox offers, in French: the item is posted

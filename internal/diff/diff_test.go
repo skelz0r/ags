@@ -19,7 +19,7 @@ func numbered(prefix string, count int) string {
 func TestARewriteTooLongToCompareStillShowsEveryLine(t *testing.T) {
 	const count = 100_000
 	before, after := numbered("old", count), numbered("new", count)
-	for name, shown := range map[string]string{"lines": diff.Lines(before, after), "hunks": diff.Hunks(before, after, 3)} {
+	for name, shown := range map[string]string{"lines": diff.ApprovalLines(before, after), "hunks": diff.Hunks(before, after, 3)} {
 		if removed, added := strings.Count(shown, "- old "), strings.Count(shown, "+ new "); removed != count || added != count {
 			t.Fatalf("%s: expected all %d lines removed and added, got %d and %d", name, count, removed, added)
 		}

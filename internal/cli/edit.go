@@ -142,7 +142,7 @@ func (a *App) approve(args []string) (result, error) {
 	}
 	var pending []*config.Job
 	views := []approvalView{}
-	var b strings.Builder
+	var b, summary strings.Builder
 	bold, added, removed := plain, plain, plain
 	if a.colorOutput() {
 		bold, added, removed = sgr("1"), sgr("32"), sgr("31")
@@ -155,9 +155,9 @@ func (a *App) approve(args []string) (result, error) {
 		previous, seen := st.Approvals[j.Key()]
 		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint}
 		if seen {
-			v.Diff = diff.Lines(previous.Text, j.ApprovalText)
+			v.Diff = diff.ApprovalLines(previous.Text, j.ApprovalText)
 		} else {
-			v.Diff = diff.Lines("", j.ApprovalText)
+			v.Diff = diff.ApprovalLines("", j.ApprovalText)
 		}
 		views = append(views, v)
 		head := "--- " + j.Key()
@@ -165,10 +165,11 @@ func (a *App) approve(args []string) (result, error) {
 			head += " (never approved)"
 		}
 		b.WriteString(bold(head) + "\n")
-		for _, l := range diff.Style(v.Diff, added, removed) {
+		for _, l := range diff.Style(a.wrap(v.Diff), added, removed) {
 			b.WriteString(l + "\n")
 		}
 		b.WriteString("\n")
+		summary.WriteString(reviewSummary(j, a.wrap(v.Diff)))
 	}
 	if len(pending) == 0 {
 		return result{data: map[string]any{"approved": []string{}, "pending": views}, text: "nothing to approve"}, nil
@@ -194,7 +195,7 @@ func (a *App) approve(args []string) (result, error) {
 		if a.json || !a.IsTTY {
 			return result{}, &Error{Code: CodeUsage, Message: fmt.Sprintf("%d job(s) to approve: review the diff and pass --yes", len(pending)), exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
 		}
-		fmt.Fprint(a.Stdout, b.String())
+		fmt.Fprint(a.Stdout, b.String()+summary.String())
 		if !a.confirm(fmt.Sprintf("Approve %d job(s)?", len(pending))) {
 			return result{}, failure(CodeError, "not approved")
 		}
@@ -209,6 +210,21 @@ func (a *App) approve(args []string) (result, error) {
 	}
 	fmt.Fprintf(&b, "approved %s", strings.Join(approved, ", "))
 	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
+}
+
+func reviewSummary(j *config.Job, shown string) string {
+	precheck := "no precheck"
+	if j.Precheck != "" {
+		precheck = "a precheck of " + countLines(strings.TrimRight(j.Precheck, "\n"))
+	}
+	return fmt.Sprintf("%s: %s to review above, with %s\n", j.Key(), countLines(strings.TrimRight(shown, "\n")), precheck)
+}
+
+func countLines(text string) string {
+	if n := strings.Count(text, "\n") + 1; n > 1 {
+		return fmt.Sprintf("%d lines", n)
+	}
+	return "1 line"
 }
 
 const dispatchedSession = "NAVETTE_DISPATCHED"

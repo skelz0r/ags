@@ -616,13 +616,20 @@ func (l Loader) approvalText(p *Project, shared *rawJob) (string, error) {
 		command = "(default)"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "command: %s\n", command)
-	fmt.Fprintf(&b, "precheck: %s\n", shared.Fields["precheck"].Value)
+	b.WriteString(section("command", command))
+	b.WriteString(section("precheck", shared.Fields["precheck"].Value))
 	b.WriteString("project preprompt:\n")
 	b.WriteString(indentBlock(p.Preprompt))
 	b.WriteString("prompt:\n")
 	b.WriteString(indentBlock(prompt))
 	return b.String(), nil
+}
+
+func section(name, value string) string {
+	if strings.Contains(strings.TrimSuffix(value, "\n"), "\n") {
+		return name + ":\n  " + strings.ReplaceAll(value, "\n", "\n  ") + "\n"
+	}
+	return name + ": " + value + "\n"
 }
 
 func indentBlock(text string) string {

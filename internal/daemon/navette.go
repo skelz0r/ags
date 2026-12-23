@@ -500,7 +500,7 @@ func approvalDescription(st *state.State, j *config.Job) (string, bool) {
 	} else {
 		b.WriteString("Never approved, it does not run meanwhile: " + approve + " shows the diff and approves it.")
 	}
-	hunks := diff.Hunks(previous.Text, j.ApprovalText, approvalContext)
+	hunks := diff.ApprovalHunks(previous.Text, j.ApprovalText, approvalContext)
 	truncated := len(hunks) > approvalDiffMax
 	if truncated {
 		hunks = hunks[:strings.LastIndex(hunks[:approvalDiffMax], "\n")+1]

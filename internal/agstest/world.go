@@ -119,6 +119,7 @@ type World struct {
 	ProjectDir string
 	Paths      paths.Paths
 	Now        time.Time
+	Width      int
 	Notes      *Recorder
 	Env        map[string]string
 	daemons    []*daemon.Daemon
@@ -205,10 +206,22 @@ func (r Result) Decode(t *testing.T, v any) {
 
 func (w *World) CLI(args ...string) Result {
 	w.T.Helper()
+	return w.run("", false, args)
+}
+
+func (w *World) CLIAnswering(answer string, args ...string) Result {
+	w.T.Helper()
+	return w.run(answer+"\n", true, args)
+}
+
+func (w *World) run(input string, tty bool, args []string) Result {
+	w.T.Helper()
 	var stdout, stderr bytes.Buffer
 	app := &cli.App{
 		Getenv:   w.getenv,
-		Stdin:    strings.NewReader(""),
+		Stdin:    strings.NewReader(input),
+		IsTTY:    tty,
+		Width:    func() int { return w.Width },
 		Stdout:   &stdout,
 		Stderr:   &stderr,
 		Now:      func() time.Time { return w.Now },
