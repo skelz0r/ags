@@ -26,6 +26,7 @@ const (
 	screenRuns
 	screenDetail
 	screenApprove
+	screenLocalFile
 )
 
 var (
@@ -65,6 +66,8 @@ type model struct {
 	approve   []pendingApproval
 	reviewed  bool
 	preprompt string
+	localFile string
+	adding    string
 	target    string
 	cursor    map[screen]int
 	scroll    int
@@ -187,8 +190,11 @@ func (m *model) back() {
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.handle(msg)
-	if m.screen == screenApprove {
+	if m.reviewing() {
 		lines, _ := m.approvalLines()
+		if m.screen == screenLocalFile {
+			lines = m.localFileLines()
+		}
 		m.clampScroll(len(lines))
 		if !m.fits() {
 			m.scroll = 0
@@ -201,7 +207,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) handle(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		if m.screen == screenApprove {
+		if m.reviewing() {
 			m.message = ""
 			if msg.Width != m.width {
 				m.scroll = 0
@@ -241,7 +247,7 @@ func (m *model) handle(msg tea.Msg) tea.Cmd {
 			m.info("cancelled")
 			return nil
 		}
-		if m.screen == screenApprove {
+		if m.reviewing() {
 			m.message = ""
 		}
 		return m.updateKey(msg.String())
@@ -298,7 +304,7 @@ func (m *model) run(message string, args ...string) tea.Cmd {
 }
 
 func (m *model) scrollable() bool {
-	return m.screen == screenDetail || m.screen == screenApprove
+	return m.screen == screenDetail || m.reviewing() || m.screen == screenLocalFile
 }
 
 func (m *model) updateKey(key string) tea.Cmd {
@@ -329,12 +335,12 @@ func (m *model) updateKey(key string) tea.Cmd {
 		}
 		return nil
 	case "pgdown", " ":
-		if m.screen == screenDetail || m.screen == screenApprove {
+		if m.screen == screenDetail || m.reviewing() {
 			m.scroll += max(1, m.page()-1)
 		}
 		return nil
 	case "pgup":
-		if m.screen == screenDetail || m.screen == screenApprove {
+		if m.screen == screenDetail || m.reviewing() {
 			m.scroll = max(0, m.scroll-max(1, m.page()-1))
 		}
 		return nil
@@ -361,14 +367,17 @@ func (m *model) updateKey(key string) tea.Cmd {
 			m.detail = strings.Split(text, "\n")
 			m.push(screenDetail)
 		}
+	case screenLocalFile:
+		if key == "y" {
+			if m.unread() {
+				return nil
+			}
+			m.back()
+			return m.run("added "+m.adding, "add", m.adding, "--accept-local")
+		}
 	case screenApprove:
 		if key == "y" {
-			if !m.reviewed {
-				if m.fits() {
-					m.fail(errors.New("not approved: scroll to the end first (space, down)"))
-				} else {
-					m.fail(errors.New("not approved: enlarge the window"))
-				}
+			if m.unread() {
 				return nil
 			}
 			target := m.target
@@ -394,7 +403,7 @@ func (m *model) projectsKey(key string) tea.Cmd {
 		m.openProject("")
 	case "a":
 		m.prompt = &prompt{fields: []string{"path of the project (~ allowed)"}, submit: func(v []string) tea.Cmd {
-			return m.run("added "+v[0], "add", v[0])
+			return m.add(v[0])
 		}}
 	case "d":
 		if p != nil {
@@ -461,6 +470,21 @@ func (m *model) jobsKey(key string) tea.Cmd {
 		if j != nil {
 			return m.review(j.Key)
 		}
+	}
+	return nil
+}
+
+func (m *model) add(path string) tea.Cmd {
+	localFile, err := m.c.add(path)
+	switch {
+	case err != nil && localFile != "":
+		m.localFile, m.adding, m.reviewed = localFile, path, false
+		m.push(screenLocalFile)
+	case err != nil:
+		m.fail(err)
+	default:
+		m.info("added %s", path)
+		m.reload()
 	}
 	return nil
 }
@@ -549,6 +573,9 @@ func (m *model) body() string {
 	case screenApprove:
 		lines, heads := m.approvalLines()
 		return m.scrolled(titleStyle.Render("Approve "+m.target)+dimStyle.Render("  y approve all, esc cancel")+"\n", lines) + "\n" + m.below(len(lines), heads)
+	case screenLocalFile:
+		lines := m.localFileLines()
+		return m.scrolled(titleStyle.Render("Add a project")+dimStyle.Render("  y add with this local file, esc cancel")+"\n", lines) + "\n" + m.below(len(lines), nil)
 	case screenProjects:
 		return m.projectsView()
 	}
@@ -584,6 +611,27 @@ func (m *model) approvalLines() (lines []string, heads []int) {
 		}
 	}
 	return lines, heads
+}
+
+func (m *model) localFileLines() []string {
+	lines := strings.Split(strings.TrimRight(diff.Wrap(indent(m.localFile), m.width), "\n"), "\n")
+	return append([]string{warnStyle.Render("the .ags.local.yml of " + m.adding + " runs without approval"), ""}, lines...)
+}
+
+func (m *model) reviewing() bool {
+	return m.screen == screenApprove || m.screen == screenLocalFile
+}
+
+func (m *model) unread() bool {
+	switch {
+	case m.reviewed:
+		return false
+	case m.fits():
+		m.fail(errors.New("not approved: scroll to the end first (space, down)"))
+	default:
+		m.fail(errors.New("not approved: enlarge the window"))
+	}
+	return true
 }
 
 func (m *model) below(lines int, heads []int) string {
@@ -766,6 +814,10 @@ func (m *model) footer() string {
 		line = style.Render(trunc(strings.ReplaceAll(m.message, "\n", " | "), max(20, m.width-2))) + "\n" + line
 	}
 	return line
+}
+
+func indent(text string) string {
+	return "  " + strings.ReplaceAll(strings.TrimRight(text, "\n"), "\n", "\n  ")
 }
 
 func trunc(s string, n int) string {

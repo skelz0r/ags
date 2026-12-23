@@ -35,7 +35,7 @@ func TestAProjectRemovedWhileAnotherIsBeingAddedStaysRemoved(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	added := make(chan Result, 1)
-	go func() { added <- w.CLI("add", other, "--name", "other") }()
+	go func() { added <- w.CLI("add", other, "--name", "other", "--accept-local") }()
 	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(loading); err == nil {
 			break

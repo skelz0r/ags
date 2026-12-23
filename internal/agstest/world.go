@@ -258,7 +258,7 @@ func (w *World) MustCLI(args ...string) Result {
 
 func (w *World) Register() {
 	w.T.Helper()
-	w.MustCLI("add", w.ProjectDir, "--name", "proj", "--approve")
+	w.MustCLI("add", w.ProjectDir, "--name", "proj", "--approve", "--accept-local")
 }
 
 func (w *World) Daemon() *daemon.Daemon {

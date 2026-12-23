@@ -371,7 +371,7 @@ it, take it out of git (`git rm --cached`), ignore it, then `ags approve
 - Leaving git is not enough: a reset or a branch change does it too,
   without you reading the file. The hash of the refused content is kept
   in `state.json` (`refused_local`) and that content stays a config error
-  until `ags approve` has shown it. A content you changed
+  until `ags approve` or `ags add` has shown it. A content you changed
   since is yours. ags only knows what it saw: a file tracked and
   untracked again between two ticks, no command loading the project
   meanwhile, is not remembered.
@@ -520,6 +520,13 @@ machine without you seeing it.
   `ags projects` show it (`local_preprompt` with `--json`).
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
+- A project that already has a local file is registered only once you
+  have seen that file, which runs without approval: `ags add` shows it,
+  with the content of the prompt files it names, and asks first. Without
+  a terminal, or with `--json`, it registers nothing, exits 2 with the
+  code `local_file` and the text in `local_file`, unless given
+  `--accept-local`. `--approve` does not imply it. In the TUI too, `y` only
+  counts once the end of the file was reached.
 - A shared job written by `ags new` is approved at once: you wrote it.
 - Local jobs and the local file need no approval: you wrote them. Hence
   a local file tracked by git is refused (see
@@ -551,7 +558,8 @@ machine without you seeing it.
   `tab`) Projects, `q` quit.
 - **Projects**: every registered project with its number
   of jobs, the next run and the last failure. `a` add a project (path
-  prompt, `~` allowed), `d` remove it (with confirmation, history
+  prompt, `~` allowed; a local file is shown first, `y` registers the
+  project with it), `d` remove it (with confirmation, history
   kept), `enter` open it, `J` all jobs, `esc` back to Attention.
 - **Jobs of a project**: name, schedule in words ("Mondays 09:30"),
   command, origin (shared or local), next run, last run and its status,
@@ -584,8 +592,8 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 {"code", "message"}}`. Exit codes: 0 ok, 1 error, 2 invalid config or
 usage.
 
-- `ags add <path> [--name slug]`, `ags remove <project>`,
-  `ags projects`. `ags remove` names the runs in progress (`running`,
+- `ags add <path> [--name slug] [--approve] [--accept-local]`,
+  `ags remove <project>`, `ags projects`. `ags remove` names the runs in progress (`running`,
   their ids): a command already started goes on to its end, a scheduled
   run that has not started its command never will, unless the project is
   registered again before that. Both commands change
@@ -750,7 +758,7 @@ usage.
   option shows it. Under `NAVETTE_DISPATCHED` (a session navette
   started for an inbox action) `--yes` without `--fingerprints` is
   refused: such a session approves only the version of its click.
-  So are `ags add --approve` and the approval of a
+  So are `ags add --approve`, `--accept-local` and the approval of a
   local file there, and `ags new` leaves the job it
   writes unapproved instead of approving it.
 - `ags action <inbox item key> --label <label> [--reason text]|--free-text`: carry

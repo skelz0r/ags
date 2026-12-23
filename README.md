@@ -54,8 +54,8 @@ Install ags from https://github.com/skelz0r/ags on this machine: run
 ags-run and ags-doctor Claude Code skills, a starter config) and
 `ags doctor`. Show me the generated config and fix what doctor
 reports. On Linux, ask me before running `loginctl enable-linger`.
-Then run `ags add .` without --approve and show me the shared jobs
-of this repository before I approve them myself.
+Then run `ags add .` without --approve nor --accept-local and show me
+the jobs of this repository before I approve them myself.
 ```
 
 ## Highlights
@@ -72,7 +72,8 @@ of this repository before I approve them myself.
   stops it until you look at the diff. Scripts of the repo it calls are
   covered when the job lists them in `approve_files`, and called from
   `$AGS_APPROVED_DIR` they stay the approved ones even if a pull lands
-  during the run.
+  during the run. A project that comes with a
+  `.ags.local.yml` is added only once you have seen it.
 - **Cheap when there is nothing to do.** A precheck, a shell line run
   before the job, skips the agent when there is no new commit, no
   closed issue, nothing to look at. When there is, what it found goes

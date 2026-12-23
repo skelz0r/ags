@@ -104,6 +104,14 @@ type pendingApproval struct {
 	LocalText   string `json:"local_text"`
 }
 
+func (c client) add(path string) (localFile string, err error) {
+	var out struct {
+		LocalFile string `json:"local_file"`
+	}
+	_, err = c.call(&out, "add", path)
+	return out.LocalFile, err
+}
+
 func (c client) pending(target string) ([]pendingApproval, string, error) {
 	var out struct {
 		Pending        []pendingApproval `json:"pending"`

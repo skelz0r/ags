@@ -46,11 +46,15 @@ func (a *App) add(args []string) (result, error) {
 	f := newFlags("add")
 	name := f.String("name", "", "")
 	approve := f.Bool("approve", false, "")
+	acceptLocal := f.Bool("accept-local", false, "")
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
 	if *approve && a.dispatched() {
 		return result{}, usageError("a session started from the inbox cannot approve: ags add without --approve, then the person approves from the inbox")
+	}
+	if *acceptLocal && a.dispatched() {
+		return result{}, usageError("a session started from the inbox cannot accept a local file: the person runs ags add in a terminal")
 	}
 	dir, err := a.expandPath(f.positional[0])
 	if err != nil {
@@ -79,6 +83,16 @@ func (a *App) add(args []string) (result, error) {
 	p, issues := a.loadRecordingTracked(config.Loader{Machine: m}, *name, dir)
 	if all := append(machineIssues, issues...); len(all) > 0 {
 		return result{}, invalid(map[string]any{"errors": all}, all)
+	}
+	localFile := diff.Visible(p.LocalReview)
+	if localFile != "" && !*acceptLocal {
+		if !a.interactive() {
+			return result{}, &Error{Code: CodeLocalFile, Message: fmt.Sprintf("%s has a %s, which runs without approval: read it, then pass --accept-local", dir, config.LocalFileName), exit: ExitInvalid, data: map[string]any{"local_file": localFile}}
+		}
+		fmt.Fprintf(a.Stdout, "--- %s (runs without approval)\n%s\n", config.LocalFileName, a.wrap(localFile))
+		if !a.confirm(fmt.Sprintf("Register %s with this local file?", *name)) {
+			return result{}, failure(CodeLocalFile, "not registered")
+		}
 	}
 	store, err := a.store()
 	if err != nil {
@@ -146,7 +160,7 @@ func (a *App) add(args []string) (result, error) {
 	for _, j := range p.Jobs {
 		view.Jobs = append(view.Jobs, jobView(j, st, a.Now(), 1, a.Getenv("HOME")))
 	}
-	return result{data: map[string]any{"project": view, "approved": approved}, text: text.String()}, nil
+	return result{data: map[string]any{"project": view, "approved": approved, "local_file": localFile}, text: text.String()}, nil
 }
 
 func unregistered(reg *config.Registry, name, dir string) error {

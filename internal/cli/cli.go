@@ -31,6 +31,7 @@ const (
 	CodeNotFound      = "not_found"
 	CodeInsideRun     = "inside_run"
 	CodeUnapproved    = "unapproved"
+	CodeLocalFile     = "local_file"
 	CodeBusy          = "busy"
 	CodeRunFailed     = "run_failed"
 	CodeNotReportable = "not_reportable"
@@ -101,7 +102,7 @@ var commands map[string]command
 
 func init() {
 	commands = map[string]command{
-		"add":        {run: (*App).add, editing: true, summary: "add <path> [--name slug] [--approve]"},
+		"add":        {run: (*App).add, editing: true, summary: "add <path> [--name slug] [--approve] [--accept-local]"},
 		"remove":     {run: (*App).remove, editing: true, summary: "remove <project>"},
 		"projects":   {run: (*App).projects, summary: "projects"},
 		"validate":   {run: (*App).validate, summary: "validate [path]"},

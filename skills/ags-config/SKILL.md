@@ -29,7 +29,7 @@ Edit the jobs of a project registered with `ags`. The reference is
 
 1. Find the project: `ags projects --json`. If the directory is not
    registered, say so; registering is `ags add <path>` and the user's
-   call.
+   call, never with `--accept-local` or `--approve` on your own.
 2. Decide shared or local by the job, not by the tools its prompt
    would like to name. Shared when the job makes sense for anyone
    working on the repo, even when this machine runs it with its own
