@@ -187,6 +187,16 @@ func (l Loader) checkUntracked(p *Project) Issues {
 	return issues
 }
 
+func (l Loader) checkUnchanged(p *Project, before string) Issues {
+	var issues Issues
+	if _, edited := l.Overrides[p.LocalFile]; edited || LocalFileSignature(p.Dir) == before {
+		return nil
+	}
+	issues.add(p.LocalFile, 0, "this file or the git index changed while ags was reading it: retry")
+	issues[0].transient = true
+	return issues
+}
+
 func gitUnavailable(err error) bool {
 	if errors.Is(err, exec.ErrNotFound) {
 		return true

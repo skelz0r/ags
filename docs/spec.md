@@ -376,6 +376,10 @@ it, read it, take it out of git (`git rm --cached`), then ignore it.
   and the local file is not older than the index, the daemon keeps the
   version in use and looks again at the next tick, the CLI asks to
   retry. Such a lock older than 10 minutes is an error.
+- The answer only counts for the content that was read: when the local
+  file or the index changed between the reading and git's answer, the
+  daemon keeps the version in use until the next tick, the CLI asks to
+  retry.
 - Outside a repository, or without `git` on the machine, the local file
   is used as is. A repository without a `.git` in the project or a parent
   directory (a bare dotfiles repository with a separate work tree) is

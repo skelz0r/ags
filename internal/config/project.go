@@ -174,11 +174,13 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 		return nil, issues
 	}
 	shared, sharedIssues := l.parseFile(p.SharedFile, true)
+	before := LocalFileSignature(dir)
 	local, localIssues := l.parseFile(p.LocalFile, false)
 	issues.merge(sharedIssues)
 	issues.merge(localIssues)
 	if local.Exists {
 		issues = append(issues, l.checkUntracked(p)...)
+		issues = append(issues, l.checkUnchanged(p, before)...)
 	}
 	if len(issues) > 0 {
 		return nil, issues
