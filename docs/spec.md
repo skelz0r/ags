@@ -1308,7 +1308,11 @@ last 24 h:
     counting as idle only without an agent, or a tmux window with
     output in the last 2 minutes) waits for a later tick;
     an idle one is closed with its tab when the tab holds it alone,
-    else alone, never a tab with other panes. Several actions on one
+    else alone, never a tab with other panes. tmux is only spoken to
+    through a socket that belongs to you, in a directory of yours or of
+    root that others cannot write to (or a sticky one): the recorded
+    path outlives a reboot that clears `/tmp`, and anything else found
+    there counts as a pane that is gone. Several actions on one
     item record several panes, all closed at its resolution. A pane
     still busy, or a multiplexer unreachable, 12 hours after its item
     was resolved is given up and logged.
