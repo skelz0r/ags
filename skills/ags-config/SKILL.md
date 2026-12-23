@@ -153,13 +153,17 @@ Edit the jobs of a project registered with `ags`. The reference is
      resolved or closed at its source to get rid of it: the next
      occurrence reopens it and the precheck hands it over again, run
      after run. Have the prompt tell the agent to snooze it instead,
-     with the exact key the precheck printed:
+     with the exact key the precheck printed, in single quotes and
+     after `--`, since the source may choose its characters:
 
      ```
      If an item is noise, do not resolve it at its source: snooze it
-     with `ags snooze {run.id} <key as listed above> --for 7d --reason
-     "<why>"`, adding `--above <n>` (well above the count listed after
-     the key) when the alerts carry one.
+     with `ags snooze {run.id} --for 7d --reason '<why>' -- '<key as
+     listed above>'`, adding `--above <n>` before the `--` (well above
+     the count listed after the key) when the alerts carry one. Keep
+     the single quotes, write the reason in your own words without any
+     single quote, and do not snooze a key that holds a single quote or
+     a backslash: say so in your report.
      ```
 
      `ags seen` then withholds the key until the snooze ends, or until
