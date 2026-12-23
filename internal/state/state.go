@@ -131,6 +131,7 @@ type State struct {
 	LastSuccess     map[string]time.Time      `json:"last_success"`
 	Approvals       map[string]Approval       `json:"approvals"`
 	SharedJobs      map[string]bool           `json:"shared_jobs,omitempty"`
+	RefusedLocal    map[string][]string       `json:"refused_local,omitempty"`
 	Notified        map[string]string         `json:"notified"`
 	ConfigErrors    map[string]ConfigError    `json:"config_errors"`
 	Navette         map[string]NavetteItem    `json:"navette,omitempty"`
@@ -162,6 +163,9 @@ func (s *State) init() {
 	}
 	if s.SharedJobs == nil {
 		s.SharedJobs = map[string]bool{}
+	}
+	if s.RefusedLocal == nil {
+		s.RefusedLocal = map[string][]string{}
 	}
 	if s.Notified == nil {
 		s.Notified = map[string]string{}

@@ -119,6 +119,8 @@ type Project struct {
 	Sources        []string
 	SharedFile     string
 	LocalFile      string
+	LocalReview    string
+	LocalSum       string
 }
 
 func (p *Project) Job(name string) *Job {
@@ -209,7 +211,38 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
+	if local.Exists {
+		p.LocalReview, p.LocalSum = l.localReview(p, local), l.sum(p.LocalFile)
+	}
 	return p, nil
+}
+
+func (l Loader) sum(path string) string {
+	data, _, _ := l.read(path)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func (l Loader) localReview(p *Project, local *rawFile) string {
+	data, _, _ := l.read(p.LocalFile)
+	text := strings.TrimSpace(string(data))
+	if text == "" {
+		return ""
+	}
+	var files []field
+	if local.PrepromptFile != nil {
+		files = append(files, *local.PrepromptFile)
+	}
+	for _, job := range local.Jobs {
+		if f, ok := job.Fields["prompt_file"]; ok {
+			files = append(files, f)
+		}
+	}
+	text += "\n"
+	for _, f := range files {
+		content, _, _ := l.readPromptFile(p, f)
+		text += fmt.Sprintf("file %q:\n%s", f.Value, indentBlock(content))
+	}
+	return text
 }
 
 func (l Loader) parseFile(path string, shared bool) (*rawFile, Issues) {

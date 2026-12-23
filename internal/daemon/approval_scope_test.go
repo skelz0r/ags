@@ -199,3 +199,38 @@ func TestAnOverrideLeftByItsSharedJobWaitsForOneApproval(t *testing.T) {
 		})
 	}
 }
+
+func TestALocalFileGitTrackedStaysRefusedUntilItIsRead(t *testing.T) {
+	w := New(t)
+	w.SharedFile(dormant)
+	w.Register()
+	marker := filepath.Join(w.Root, "executed")
+	w.LocalFile(localJobTouching(marker))
+	git(t, w.ProjectDir, "add", "-f", ".ags.local.yml")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+
+	git(t, w.ProjectDir, "rm", "-q", "--cached", ".ags.local.yml")
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 2, 0), 30*time.Second)
+	if res := w.CLI("run", "proj/mine"); present(marker) || res.Exit == 0 || !strings.Contains(res.Stderr, "ags approve proj") {
+		t.Fatalf("expected the content refused, executed=%v, got %s", present(marker), res.Stderr)
+	}
+
+	var pending struct {
+		Pending []struct{ Diff, Fingerprint string } `json:"pending"`
+	}
+	w.CLI("approve", "proj", "--json").Decode(t, &pending)
+	if len(pending.Pending) != 1 || !strings.Contains(pending.Pending[0].Diff, "touch") {
+		t.Fatalf("expected the file shown, got %+v", pending)
+	}
+	w.LocalFile(localJobTouching(marker) + "\n")
+	w.LocalFile(localJobTouching(marker))
+	if res := w.CLI("approve", "proj", "--yes", "--fingerprints", strings.Repeat("0", 64)); res.Exit == 0 {
+		t.Fatal("another version than the one read must not be accepted")
+	}
+	w.MustCLI("approve", "proj", "--yes", "--fingerprints", pending.Pending[0].Fingerprint)
+	w.TickEvery(d, At(19, 10, 2, 30), At(19, 10, 4, 0), 30*time.Second)
+	if !present(marker) {
+		t.Fatal("expected the file in service once accepted")
+	}
+}

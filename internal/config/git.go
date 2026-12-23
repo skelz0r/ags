@@ -20,7 +20,7 @@ const (
 	gitTimeout       = 10 * time.Second
 	gitFatal         = 128
 	staleIndexLock   = 10 * time.Minute
-	trackedLocalFile = "tracked by git as %[1]q, so a pull could make it run without your approval: read it, then git rm --cached %[1]q from %[2]s and add it to .gitignore"
+	trackedLocalFile = "tracked by git as %[1]q, so a pull could make it run without your approval: git rm --cached %[1]q from %[2]s, add it to .gitignore, then ags approve shows it and puts it back in service"
 )
 
 var repositoryVariables = []string{
@@ -183,6 +183,7 @@ func (l Loader) checkUntracked(p *Project) Issues {
 	}
 	if answer.name != "" {
 		issues.add(p.LocalFile, 0, trackedLocalFile, answer.name, repo.root)
+		issues[0].trackedSum = l.sum(p.LocalFile)
 	}
 	return issues
 }

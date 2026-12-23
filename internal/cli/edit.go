@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -203,6 +204,20 @@ func (a *App) approve(args []string) (result, error) {
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
+	if *reviewed != "" {
+		for _, f := range strings.Split(*reviewed, ",") {
+			if len(f) < config.PinnedFingerprint {
+				return result{}, usageError("--fingerprints: %q is too short, pass at least %d characters of each fingerprint", f, config.PinnedFingerprint)
+			}
+		}
+	}
+	p, err := a.refusedLocal(f.positional[0])
+	if err != nil {
+		return result{}, err
+	}
+	if p != nil {
+		return a.approveLocalFile(p, *yes, *reviewed)
+	}
 	t, err := a.resolve(f.positional[0], false)
 	if err != nil {
 		return result{}, err
@@ -265,11 +280,6 @@ func (a *App) approve(args []string) (result, error) {
 		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: shown()}
 	}
 	if *reviewed != "" {
-		for _, f := range strings.Split(*reviewed, ",") {
-			if len(f) < config.PinnedFingerprint {
-				return result{}, usageError("--fingerprints: %q is too short, pass at least %d characters of each fingerprint", f, config.PinnedFingerprint)
-			}
-		}
 		var current []string
 		for _, v := range views {
 			current = append(current, v.Fingerprint)
@@ -312,6 +322,61 @@ func countLines(text string) string {
 		return fmt.Sprintf("%d lines", n)
 	}
 	return "1 line"
+}
+
+func (a *App) refusedLocal(spec string) (*config.Project, error) {
+	name, _ := splitTarget(spec)
+	reg, err := a.registry()
+	if err != nil || reg.Find(name) == nil {
+		return nil, err
+	}
+	m, _ := a.loadMachine()
+	p, _ := a.loadRecordingTracked(config.Loader{Machine: m, SkipIgnoreCheck: true}, name, reg.Find(name).Path)
+	if p == nil {
+		return nil, nil
+	}
+	st, err := a.readState()
+	if err != nil || len(st.CheckLocal(p)) == 0 {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (result, error) {
+	view := approvalView{Job: p.Name + "/" + config.LocalFileName, First: true, Diff: diff.ApprovalLines("", p.LocalReview), Note: "git tracked this same content before, you may not have written it", Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(p.LocalReview)))}
+	data := map[string]any{"approved": []string{}, "pending": []approvalView{view}}
+	refuse := func(code string, exit int, message string) (result, error) {
+		return result{}, &Error{Code: code, Message: message, exit: exit, data: data}
+	}
+	switch {
+	case a.dispatched():
+		return refuse(CodeUsage, ExitInvalid, "a session started from the inbox cannot accept a local file: the person runs ags approve in a terminal")
+	case reviewed != "" && !sameFingerprints([]string{view.Fingerprint}, strings.Split(reviewed, ",")):
+		return refuse(CodeError, ExitError, config.LocalFileName+" changed since it was reviewed: review it again")
+	}
+	text := fmt.Sprintf("--- %s\n%s\n%s\n", view.Job, view.Note, view.Diff)
+	if !yes {
+		if !a.interactive() {
+			return refuse(CodeUsage, ExitInvalid, config.LocalFileName+" to approve: read it and pass --yes")
+		}
+		fmt.Fprint(a.Stdout, a.wrap(text))
+		if !a.confirm("Put this local file in service?") {
+			return result{}, failure(CodeError, "not approved")
+		}
+		text = ""
+	}
+	store, err := a.store()
+	if err != nil {
+		return result{}, err
+	}
+	if err := store.Update(func(st *state.State) error {
+		st.AcceptLocal(p)
+		return nil
+	}); err != nil {
+		return result{}, err
+	}
+	data["approved"] = []string{view.Job}
+	return result{data: data, text: text + "approved " + view.Job + ": ags approve " + p.Name + " again for its jobs"}, nil
 }
 
 const dispatchedSession = "NAVETTE_DISPATCHED"

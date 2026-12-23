@@ -14,7 +14,8 @@ Edit the jobs of a project registered with `ags`. The reference is
   repo. Jobs there need the user's approval (`ags approve`) once their
   prompt, precheck, command name or a file of `approve_files` changes.
 - `<project>/.ags.local.yml`: gitignored, personal, a config error once
-  git tracks it (it runs without approval). Its jobs wait
+  git tracks it (it runs without approval), and until the user has read
+  it with `ags approve <project>` once git no longer does. Its jobs wait
   for `ags approve` when the project preprompt changes. Overrides shared
   jobs key by key (`command`, `schedule`, `enabled`, `precheck`,
   `precheck_timeout`, `outage_tolerance`, `catch_up`,

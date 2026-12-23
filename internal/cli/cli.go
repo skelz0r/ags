@@ -333,6 +333,53 @@ func (a *App) loadMachine() (*config.Machine, config.Issues) {
 	return m, issues
 }
 
+func (a *App) load(loader config.Loader, name, dir string) (*config.Project, config.Issues) {
+	p, issues := a.loadRecordingTracked(loader, name, dir)
+	if p == nil {
+		return nil, issues
+	}
+	if p.LocalSum == "" {
+		return p, issues
+	}
+	st, err := a.readState()
+	if err != nil {
+		return nil, config.Issues{{File: a.paths.StateFile(), Message: fmt.Sprintf("cannot tell whether %s was refused: %v", p.LocalFile, err)}}
+	}
+	if refused := st.CheckLocal(p); len(refused) > 0 {
+		return nil, refused
+	}
+	return p, issues
+}
+
+func (a *App) loadRecordingTracked(loader config.Loader, name, dir string) (*config.Project, config.Issues) {
+	p, issues := loader.Load(name, dir)
+	if sum := issues.TrackedLocalSum(); sum != "" {
+		if err := a.rememberTracked(filepath.Join(dir, config.LocalFileName), sum); err != nil {
+			fmt.Fprintf(a.Stderr, "ags: the refusal of %s is not remembered: %v\n", config.LocalFileName, err)
+		}
+	}
+	return p, issues
+}
+
+func (a *App) rememberTracked(path, sum string) error {
+	store, err := a.store()
+	if err != nil {
+		return err
+	}
+	return store.Update(func(st *state.State) error {
+		st.RefuseLocal(path, sum)
+		return nil
+	})
+}
+
+func (a *App) readState() (*state.State, error) {
+	store, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	return store.Read()
+}
+
 func (a *App) interactive() bool {
 	return a.IsTTY && !a.json && !a.dispatched()
 }
@@ -389,7 +436,7 @@ func (a *App) resolve(spec string, needJob bool) (*target, error) {
 		return nil, failure(CodeNotFound, "project %q is not registered, see ags projects", projectName)
 	}
 	m, machineIssues := a.loadMachine()
-	p, issues := config.Loader{Machine: m}.Load(entry.Name, entry.Path)
+	p, issues := a.load(config.Loader{Machine: m}, entry.Name, entry.Path)
 	if all := append(machineIssues, issues...); len(all) > 0 {
 		return nil, invalid(map[string]any{"errors": all}, all)
 	}

@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type loadError struct {
 
 func (d *Daemon) reload() {
 	d.pendingErrors = nil
+	d.trackedLocal = map[string]string{}
 	if sig := signature([]string{d.opts.Paths.MachineConfig()}); sig != d.machineSig || d.machine == nil {
 		d.machineSig = sig
 		m, issues := config.LoadMachine(d.opts.Paths.MachineConfig())
@@ -69,6 +71,16 @@ func (d *Daemon) reload() {
 		}
 		loader := config.Loader{Machine: d.machine, SkipIgnoreCheck: true}
 		p, issues := loader.Load(entry.Name, entry.Path)
+		if sum := issues.TrackedLocalSum(); sum != "" {
+			d.trackedLocal[filepath.Join(entry.Path, config.LocalFileName)] = sum
+		}
+		if p != nil && p.LocalSum != "" {
+			if st, err := d.store.Read(); err != nil {
+				issues = config.Issues{{File: d.opts.Paths.StateFile(), Message: err.Error()}}
+			} else {
+				issues = st.CheckLocal(p)
+			}
+		}
 		lp.deferred = issues.Transient()
 		if lp.deferred {
 			lp.signature = ""
@@ -131,6 +143,9 @@ func (lp *loadedProject) withMissingCommands(message string, m *config.Machine) 
 }
 
 func (d *Daemon) recordOrigins(st *state.State) {
+	for path, sum := range d.trackedLocal {
+		st.RefuseLocal(path, sum)
+	}
 	for _, lp := range d.projects {
 		if lp.unmarked {
 			st.MarkShared(lp.project)

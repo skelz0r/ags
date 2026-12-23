@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, the jobs seen in a project file (`shared_jobs`), last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, the jobs seen in a project file (`shared_jobs`), the local files refused because git tracked them (`refused_local`), last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -365,7 +365,16 @@ by git (`git check-ignore`), or when git fails to tell.
 A local file tracked by git is a config error everywhere the project is
 loaded, the daemon included: it runs without approval because you wrote
 it, which no longer holds once a pull can bring or change it. To keep
-it, read it, take it out of git (`git rm --cached`), then ignore it.
+it, take it out of git (`git rm --cached`), ignore it, then `ags approve
+<project>` shows it and puts it back in service.
+
+- Leaving git is not enough: a reset or a branch change does it too,
+  without you reading the file. The hash of the refused content is kept
+  in `state.json` (`refused_local`) and that content stays a config error
+  until `ags approve` has shown it. A content you changed
+  since is yours. ags only knows what it saw: a file tracked and
+  untracked again between two ticks, no command loading the project
+  meanwhile, is not remembered.
 
 - git is asked (`git ls-files`) only when the local file exists inside a
   repository. The answer is kept until that file or the repository's
@@ -741,7 +750,8 @@ usage.
   option shows it. Under `NAVETTE_DISPATCHED` (a session navette
   started for an inbox action) `--yes` without `--fingerprints` is
   refused: such a session approves only the version of its click.
-  So is `ags add --approve` there, and `ags new` leaves the job it
+  So are `ags add --approve` and the approval of a
+  local file there, and `ags new` leaves the job it
   writes unapproved instead of approving it.
 - `ags action <inbox item key> --label <label> [--reason text]|--free-text`: carry
   out the action a click (the label of an option, a flag value so that
@@ -1581,7 +1591,8 @@ What the tool guarantees, and nothing more:
   the run, and stays the approved one during it only when called from
   `AGS_APPROVED_DIR`;
 - a local job runs with a project preprompt only in a version you
-  approved;
+  approved, and a local file runs only if git never tracked that content,
+  as far as ags saw, or once you accepted it;
 - `ags` refuses to add or trigger work from inside a run (`AGS_RUN_ID`
   set): that prevents accidents, not an agent determined to edit the
   YAML or the state;

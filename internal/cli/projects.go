@@ -76,7 +76,7 @@ func (a *App) add(args []string) (result, error) {
 		return result{}, err
 	}
 	m, machineIssues := a.loadMachine()
-	p, issues := config.Loader{Machine: m}.Load(*name, dir)
+	p, issues := a.loadRecordingTracked(config.Loader{Machine: m}, *name, dir)
 	if all := append(machineIssues, issues...); len(all) > 0 {
 		return result{}, invalid(map[string]any{"errors": all}, all)
 	}
@@ -91,6 +91,7 @@ func (a *App) add(args []string) (result, error) {
 		if err := store.Update(func(st *state.State) error {
 			st.ForgetApprovals(ofProject(*name))
 			st.MarkShared(p)
+			st.AcceptLocal(p)
 			return nil
 		}); err != nil {
 			return err
@@ -296,7 +297,7 @@ func (a *App) loadAll(only string) ([]projectView, error) {
 			continue
 		}
 		view := projectView{Name: entry.Name, Path: entry.Path, Jobs: []JobView{}}
-		p, issues := config.Loader{Machine: m, SkipIgnoreCheck: true}.Load(entry.Name, entry.Path)
+		p, issues := a.load(config.Loader{Machine: m, SkipIgnoreCheck: true}, entry.Name, entry.Path)
 		if all := append(append(config.Issues{}, machineIssues...), issues...); len(all) > 0 {
 			view.Errors = all
 		} else {
@@ -347,7 +348,7 @@ func (a *App) validate(args []string) (result, error) {
 		}
 	}
 	m, machineIssues := a.loadMachine()
-	p, issues := config.Loader{Machine: m}.Load(name, dir)
+	p, issues := a.load(config.Loader{Machine: m}, name, dir)
 	v := validation{Project: name, Path: dir, Errors: append(machineIssues, issues...), Warnings: config.Issues{}, Jobs: []JobView{}}
 	if v.Errors == nil {
 		v.Errors = config.Issues{}

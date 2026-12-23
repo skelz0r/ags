@@ -18,7 +18,8 @@ type Issue struct {
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`
 
-	transient bool
+	transient  bool
+	trackedSum string
 }
 
 func (i Issue) String() string {
@@ -40,6 +41,15 @@ func (is Issues) Error() string {
 
 func (is Issues) Transient() bool {
 	return slices.ContainsFunc(is, func(i Issue) bool { return i.transient })
+}
+
+func (is Issues) TrackedLocalSum() string {
+	for _, i := range is {
+		if i.trackedSum != "" {
+			return i.trackedSum
+		}
+	}
+	return ""
 }
 
 func (is *Issues) add(file string, line int, format string, args ...any) {

@@ -113,7 +113,7 @@ func (a *App) collectAttention() (Attention, error) {
 		return Attention{}, err
 	}
 	for _, entry := range reg.Projects {
-		p, issues := config.Loader{Machine: m, SkipIgnoreCheck: true}.Load(entry.Name, entry.Path)
+		p, issues := a.load(config.Loader{Machine: m, SkipIgnoreCheck: true}, entry.Name, entry.Path)
 		if len(issues) > 0 {
 			invalid[entry.Name] = true
 			for _, issue := range issues {

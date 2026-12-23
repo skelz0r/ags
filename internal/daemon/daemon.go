@@ -72,6 +72,7 @@ type Daemon struct {
 	holdUntil     time.Time
 	machineError  string
 	pendingErrors []loadError
+	trackedLocal  map[string]string
 
 	mu             sync.Mutex
 	delivering     sync.Mutex
