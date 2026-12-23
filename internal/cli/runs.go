@@ -139,6 +139,18 @@ func (a *App) logf(format string, args ...any) {
 
 const summaryLimit = 2000
 
+func (a *App) refuseOtherJob(store *state.Store, named *state.Run) error {
+	id := a.Getenv("AGS_RUN_ID")
+	if id == "" {
+		return nil
+	}
+	current, err := store.FindRun(id)
+	if err != nil || current.Status != state.StatusRunning || current.Key() == named.Key() {
+		return nil
+	}
+	return failure(CodeInsideRun, "%s is a run of %s: from inside a run of %s (AGS_RUN_ID=%s), only its own job can be reported or snoozed", named.ID, named.Key(), current.Key(), id)
+}
+
 func (a *App) report(args []string) (result, error) {
 	f := newFlags("report")
 	status := f.String("status", "", "")
@@ -164,6 +176,9 @@ func (a *App) report(args []string) (result, error) {
 	found, err := store.FindRun(f.positional[0])
 	if err != nil {
 		return result{}, failure(CodeNotFound, "%v in %s (a run started under another AGS_HOME is reported with that AGS_HOME)", err, a.paths.RunsDir())
+	}
+	if err := a.refuseOtherJob(store, found); err != nil {
+		return result{}, err
 	}
 	run, err := store.Report(found.ID, state.Report{Status: *status, Summary: text, Ref: strings.TrimSpace(*ref), At: a.Now()})
 	if errors.Is(err, state.ErrNotReportable) {

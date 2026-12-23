@@ -105,6 +105,9 @@ func (a *App) snooze(args []string) (result, error) {
 	if err != nil {
 		return result{}, failure(CodeNotFound, "%v in %s (a run started under another AGS_HOME is snoozed from with that AGS_HOME)", err, a.paths.RunsDir())
 	}
+	if err := a.refuseOtherJob(store, run); err != nil {
+		return result{}, err
+	}
 	jobDir := store.JobStateDir(run)
 	now := a.Now().UTC().Truncate(time.Second)
 	seen, err := jobSeen(jobDir)

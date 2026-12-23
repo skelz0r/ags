@@ -618,8 +618,10 @@ usage.
   usually an item it judged noise, which resolving at its source would
   only bring back at the next occurrence. The run (an id or a unique
   prefix, the one the agent got for `ags report`) only names the job
-  and is recorded as the snooze's author; any run of the job is
-  accepted, during or after it, a hand-off whose run already ended and
+  and is recorded as the snooze's author. While a run is going
+  (`AGS_RUN_ID` set, that run `running`), a run of another job is
+  refused (`inside_run`), here and by `ags report`: an agent answers
+  for its own job only. Any run of the job is accepted, during or after it, a hand-off whose run already ended and
   promoted its staged state included. A key is the exact text the
   precheck passed to `ags seen`, nothing else matches it. `--above n`
   also ends the snooze as soon as `ags seen --counted` gets a count of

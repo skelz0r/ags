@@ -164,3 +164,50 @@ jobs:
 		t.Fatalf("expected the succeeded run to keep its report, got status %v report %v", detail["status"], detail["report"])
 	}
 }
+
+func TestTheAgentOfAJobStillRunningAnswersForItsOwnJobOnly(t *testing.T) {
+	w := New(t)
+	w.SharedFile(`version: 1
+timezone: Europe/Paris
+jobs:
+  audit:
+    schedule: "0 9 * * *"
+    command: waiting-agent
+    prompt: Audit.
+  watch:
+    schedule: "0 8 * * *"
+    command: agent
+    prompt: Watch.
+`)
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 7, 59, 40), At(19, 8, 0, 10), 30*time.Second)
+	other := w.Runs("--job", "watch")[0]
+	w.MustCLI("report", other.ID, "--status", "blocked", "--summary", "Needs a token.")
+	w.Tick(d, At(19, 8, 58, 40))
+	w.Tick(d, At(19, 8, 59, 40))
+	w.Tick(d, At(19, 9, 0, 10))
+	var running []Run
+	for i := 0; i < 100 && len(running) == 0; i++ {
+		time.Sleep(20 * time.Millisecond)
+		running = w.Runs("--status", "running")
+	}
+	if len(running) != 1 {
+		t.Fatal("expected the run to be running")
+	}
+
+	w.Env["AGS_RUN_ID"] = running[0].ID
+	for _, args := range [][]string{
+		{"report", other.ID, "--status", "done", "--summary", "Fine."},
+		{"snooze", other.ID, "ISSUE-1", "--for", "7d"},
+	} {
+		if res := w.CLI(args...); res.Exit == 0 || !strings.Contains(res.Stderr, "is a run of proj/watch") {
+			t.Fatalf("expected %v refused from inside a run of another job, got %+v", args, res)
+		}
+	}
+	w.MustCLI("snooze", running[0].ID, "ISSUE-1", "--for", "7d")
+
+	w.Write(filepath.Join(w.Paths.JobsDir(), "proj", "audit", "go"), "")
+	d.Wait()
+	w.MustCLI("report", other.ID, "--status", "done", "--summary", "Token given.")
+}
