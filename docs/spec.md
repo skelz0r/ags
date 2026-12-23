@@ -994,7 +994,9 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   and the approvals. The commands that need the state fail with its
   path until it is repaired or removed by hand; an older copy put back
   brings its cursors back too, so occurrences run since that copy, and
-  still within `catch_up`, run again.
+  still within `catch_up`, run again. The running daemon puts back the
+  jobs it saw in the project files and the local files it refused;
+  approvals missing from the state are asked again.
 - A run that cannot be recorded does not start: it is notified as
   `failed`, on the desktop.
 - `state.json`, `run.json` and the files ags writes in the config are

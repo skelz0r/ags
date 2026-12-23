@@ -413,3 +413,47 @@ func TestAnUnreadableStateStopsWhatDependsOnIt(t *testing.T) {
 		t.Fatal("a failed ags new must write nothing")
 	}
 }
+
+func TestAJobIsStillKnownAsSharedAfterTheStateWasLost(t *testing.T) {
+	for name, whileLost := range map[string]bool{"it leaves the file later": false, "it leaves the file meanwhile": true} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.SharedFile(checkJob("* * * * *", "Check.", "exit 1"))
+			w.LocalFile("jobs:\n  check:\n    schedule: \"* * * * *\"\n    prompt: My own words.\n")
+			w.Register()
+			d := w.Daemon()
+			w.Tick(d, At(19, 9, 58, 30))
+			if err := os.Remove(w.Paths.StateFile()); err != nil {
+				t.Fatal(err)
+			}
+			if !whileLost {
+				w.Tick(d, At(19, 9, 59, 0))
+			}
+			w.SharedFile("version: 1\n")
+			w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 1, 0), 30*time.Second)
+			if res := w.CLI("run", "proj/check"); res.Exit == 0 {
+				t.Fatal("the override ran alone without having been approved")
+			}
+		})
+	}
+}
+
+func TestALocalFileStaysRefusedAfterTheStateWasLost(t *testing.T) {
+	w := New(t)
+	w.SharedFile(dormant)
+	w.Register()
+	marker := filepath.Join(w.Root, "executed")
+	w.LocalFile(localJobTouching(marker))
+	git(t, w.ProjectDir, "add", "-f", ".ags.local.yml")
+	d := w.Daemon()
+	w.Tick(d, At(19, 9, 58, 30))
+	git(t, w.ProjectDir, "rm", "-q", "--cached", ".ags.local.yml")
+	w.Tick(d, At(19, 9, 59, 0))
+	if err := os.Remove(w.Paths.StateFile()); err != nil {
+		t.Fatal(err)
+	}
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 1, 0), 30*time.Second)
+	if present(marker) {
+		t.Fatal("a refused local file ran")
+	}
+}

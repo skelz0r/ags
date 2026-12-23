@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,7 @@ func (d *Daemon) reload() {
 			if st, err := d.store.Read(); err != nil {
 				issues = config.Issues{{File: d.opts.Paths.StateFile(), Message: err.Error()}}
 			} else {
+				d.restoreLost(st, st.Daemon.LastTick)
 				issues = st.CheckLocal(p)
 			}
 		}
@@ -140,6 +142,18 @@ func (lp *loadedProject) withMissingCommands(message string, m *config.Machine) 
 		}
 	}
 	return missing.String() + message
+}
+
+func (d *Daemon) restoreLost(st *state.State, last time.Time) {
+	if last.Equal(d.saved.tick) {
+		return
+	}
+	maps.Copy(st.SharedJobs, d.saved.shared)
+	for path, sums := range d.saved.refused {
+		for _, sum := range sums {
+			st.RefuseLocal(path, sum)
+		}
+	}
 }
 
 func (d *Daemon) recordOrigins(st *state.State) {

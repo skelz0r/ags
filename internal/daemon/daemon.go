@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -62,7 +63,14 @@ type service struct {
 	project *config.Project
 }
 
+type savedOrigins struct {
+	tick    time.Time
+	shared  map[string]bool
+	refused map[string][]string
+}
+
 type Daemon struct {
+	saved         savedOrigins
 	opts          Options
 	store         *state.Store
 	machine       *config.Machine
@@ -208,6 +216,7 @@ func (d *Daemon) Tick(now time.Time) error {
 	d.reload()
 	var reloadNotes []note
 	var decisions []*decision
+	var saved savedOrigins
 	err := d.store.Update(func(st *state.State) error {
 		last := st.Daemon.LastTick
 		if d.self.StartedAt.IsZero() {
@@ -217,7 +226,9 @@ func (d *Daemon) Tick(now time.Time) error {
 		}
 		st.Daemon.LastTick = now
 		d.recordConfigErrors(st, now, &reloadNotes)
+		d.restoreLost(st, last)
 		d.recordOrigins(st)
+		saved = savedOrigins{tick: now, shared: maps.Clone(st.SharedJobs), refused: maps.Clone(st.RefusedLocal)}
 		if !last.IsZero() && now.Sub(last) > OnTime {
 			d.holdUntil = now.Add(WakeDelay)
 			d.logf("wake after %s, firing waits until %s", now.Sub(last).Round(time.Second), d.holdUntil.Format(time.RFC3339))
@@ -241,6 +252,7 @@ func (d *Daemon) Tick(now time.Time) error {
 	for _, lp := range d.projects {
 		lp.unmarked = false
 	}
+	d.saved = saved
 	d.endHalt(now)
 	notes := reloadNotes
 	for _, dec := range decisions {
