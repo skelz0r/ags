@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/skelz0r/ags/internal/config"
 )
 
 func sentWith(t *testing.T, program, title, message string) []string {
@@ -16,7 +18,8 @@ func sentWith(t *testing.T, program, title, message string) []string {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	send(title, message)
+	machine := &config.Machine{Notifications: config.Notifications{On: []string{"failed"}, Channels: []string{config.ChannelDesktop}}}
+	Desktop{Machine: func() *config.Machine { return machine }}.Notify("failed", title, message)
 	data, err := os.ReadFile(record)
 	if err != nil {
 		t.Fatalf("%s was not called: %v", program, err)

@@ -613,9 +613,10 @@ an approval does (`<U+001B>`), the colors of an agent's output
 included, and whether or not the output is a terminal. In `ags show`,
 `ags doctor` and `ags run --dry-run`, the next lines of a field are
 indented under it; `ags feed`, `ags attention`, the listings and a config
-error fold it on one line. Every space is drawn as an ordinary one, but in
-an approval. Only ags's own colors remain. `--json` keeps the text as written, and
-so does `ags seen`, whose keys a precheck reads back.
+error fold it on one line. Every space is drawn as an ordinary one, but
+in an approval. Only ags's own colors remain. `--json` keeps the text as
+written, but for the summaries that `ags feed` and `ags attention` give
+on one line, and so does `ags seen`, whose keys a precheck reads back.
 
 - `ags add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]`,
   `ags remove <project>`, `ags projects`. The refusal of a local file
@@ -636,7 +637,7 @@ so does `ags seen`, whose keys a precheck reads back.
 - `ags next <project/job> [-n 5]`
 - `ags run <project/job> [--skip-precheck] [--dry-run]`: run now, in
   the foreground; `--dry-run` prints the precheck, the rendered prompt
-  and the exact argv without running anything, the precheck included.
+  and the argv (`--json` has it exact) without running anything, the precheck included.
   A shared job must be approved and not already running. Exits 1 when
   the run is `failed` or `precheck_error`. Ctrl-C, SIGTERM or closing
   the terminal (SIGHUP) stops the command and ends the run `failed`
