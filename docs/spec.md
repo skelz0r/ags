@@ -1252,7 +1252,11 @@ last 24 h:
     `approve_files` lists only, never
     `.ags.local.yml`, whose overrides run without approval. A forged
     or outdated label, an item already closed, a job changed since the
-    post: nothing runs, the session is told so.
+    post: nothing runs, the session is told so. Nor does anything run
+    once `navette` is no longer in `notifications.channels`: `ags
+    action` refuses, and an item clicked meanwhile is posted again with
+    its options if the channel comes back. The same goes for a click
+    refused because the job cannot be loaded.
   - `precheck_error` and `failed` items offer « Relancer » and
     « Diagnostiquer », and say so in their « À faire » when the project
     can be dispatched to. « Relancer » (`rerun`) runs the job as
@@ -1290,7 +1294,8 @@ last 24 h:
     program and socket, the item's key and the fingerprint and run of
     the action. It records before carrying the action out, and also
     on a refusal (item already resolved, label not offered, job
-    changed): that session has nothing left to do. A session the user
+    changed, channel off): that session has nothing left to do, unless
+    an earlier action on the item still keeps it. A session the user
     runs by hand, without `NAVETTE_DISPATCHED`, is never recorded: its
     tab is theirs. The pane is due for closing once its item is
     resolved: closed, or posted again with no action of the same

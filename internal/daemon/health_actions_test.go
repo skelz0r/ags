@@ -198,3 +198,28 @@ func TestASilentSkipIsFixedFromTheInboxWithTheDiffItShows(t *testing.T) {
 		t.Fatalf("expected the next skip to say why, got %+v", runs[0])
 	}
 }
+
+func TestAnArchivedNoticeStaysArchivedWhenAnActionItNeverOfferedIsRefusedWithTheInboxOff(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile(healthJob("0 9 * * *", "agent", "cat skipped; exit 1"))
+	w.Write("skipped", "")
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 8, 59, 30), At(19, 9, 1, 0), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
+
+	on, err := os.ReadFile(w.Paths.MachineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(w.Paths.MachineConfig(), strings.Replace(string(on), ", navette]", "]", 1))
+	if res := w.CLI("action", "ags:proj:watch", "--label", "Relancer"); res.Exit == 0 || !strings.Contains(res.Stderr, "channel is off") {
+		t.Fatalf("expected the action refused while the channel is off, got %+v", res)
+	}
+	w.Write(w.Paths.MachineConfig(), string(on))
+	w.TickEvery(d, At(19, 9, 1, 30), At(19, 11, 30, 0), 30*time.Second)
+	if posts := w.NavettePostsFor("ags:proj:watch"); len(posts) != 1 {
+		t.Fatalf("expected the notice not posted again, got %+v", posts[1:])
+	}
+}
