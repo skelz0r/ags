@@ -342,8 +342,10 @@ it, read it, take it out of git (`git rm --cached`), then ignore it.
   not seen. When git fails for another reason, the file is refused.
 - Asking git runs no program named by the repository's configuration: a
   project may be read before anything in it is trusted. Every call
-  disables `core.fsmonitor` and ignores a bare repository found in a
-  directory (`safe.bareRepository=explicit`).
+  disables `core.fsmonitor`, ignores a bare repository found in a
+  directory (`safe.bareRepository=explicit`) and fetches nothing. A
+  partial clone with a sparse index that lacks the objects needed to
+  list its files is therefore refused, until git has fetched them.
 - A local file you make a link to a versioned file is yours to choose, as
   is a `prompt_file` it names there: a pull changes what runs, unasked.
 

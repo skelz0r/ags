@@ -93,3 +93,37 @@ func TestAProjectDirectoryLaidOutAsABareRepositoryIsNotTakenAsTheRepository(t *t
 		t.Fatalf("a repository git refuses to read must be told, got %q %q", res.Stdout, res.Stderr)
 	}
 }
+
+func TestAPartialCloneMissingObjectsIsRefusedWithoutFetchingThem(t *testing.T) {
+	isolateGit(t)
+	w := New(t)
+	w.SharedFile(receivedJobs)
+	w.Write("in/f", "in")
+	w.Write("out/deep/f", "out")
+	gitIn(t, w.ProjectDir, "add", ".")
+	gitIn(t, w.ProjectDir, "commit", "-qm", "base")
+	gitIn(t, w.ProjectDir, "sparse-checkout", "init", "--cone", "--sparse-index")
+	gitIn(t, w.ProjectDir, "sparse-checkout", "set", "in")
+	w.Write(".ags.local.yml", "jobs: {}\n")
+	missing := gitIn(t, w.ProjectDir, "rev-parse", "HEAD:out")
+	if err := os.Remove(filepath.Join(w.ProjectDir, ".git", "objects", missing[:2], missing[2:])); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(w.Root, "ran")
+	for _, setting := range [][2]string{
+		{"core.repositoryFormatVersion", "1"},
+		{"extensions.partialClone", "origin"},
+		{"remote.origin.promisor", "true"},
+		{"remote.origin.url", w.ProjectDir},
+		{"remote.origin.uploadpack", programLeaving(w, marker)},
+	} {
+		gitIn(t, w.ProjectDir, "config", setting[0], setting[1])
+	}
+
+	res := w.CLI("validate", w.ProjectDir)
+
+	refuteRan(t, marker)
+	if res.Exit == 0 || !strings.Contains(res.Stdout+res.Stderr, "cannot tell whether git tracks it") {
+		t.Fatalf("a repository git cannot read must be refused, got %d %q %q", res.Exit, res.Stdout, res.Stderr)
+	}
+}

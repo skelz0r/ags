@@ -28,7 +28,7 @@ var repositoryVariables = []string{
 	"GIT_OBJECT_DIRECTORY", "GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS", "LC_ALL",
 }
 
-var noRepositoryProgram = []string{"-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"}
+var noRepositoryProgram = []string{"-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "advice.sparseIndexExpanded=false"}
 
 type gitRepo struct {
 	root  string
@@ -120,7 +120,7 @@ func git(dir string, args ...string) (string, error) {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("git did not answer within %s", gitTimeout)
