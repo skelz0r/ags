@@ -340,6 +340,10 @@ it, read it, take it out of git (`git rm --cached`), then ignore it.
   is used as is. A repository without a `.git` in the project or a parent
   directory (a bare dotfiles repository with a separate work tree) is
   not seen. When git fails for another reason, the file is refused.
+- Asking git runs no program named by the repository's configuration: a
+  project may be read before anything in it is trusted. Every call
+  disables `core.fsmonitor` and ignores a bare repository found in a
+  directory (`safe.bareRepository=explicit`).
 - A local file you make a link to a versioned file is yours to choose, as
   is a `prompt_file` it names there: a pull changes what runs, unasked.
 
