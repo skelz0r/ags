@@ -430,9 +430,13 @@ machine without you seeing it.
 - What is shown to be approved hides nothing, in the CLI (`ags add` and
   `--json` included), the TUI and the inbox: control characters other
   than tab and newline, characters that reverse the writing direction,
-  invisible ones and bytes that are not UTF-8 appear as `<U+001B>` or
-  `<0x9B>`, and the TUI wraps long lines (`↪`) instead of cutting them.
-  The fingerprint covers the text as written, not as shown.
+  invisible ones, those drawn as a blank (every space but the ordinary
+  one, the no-break spaces of French typography included) and bytes that
+  are not UTF-8 appear as `<U+001B>` or `<0x9B>`. The one selector left
+  as written is U+FE0F after a symbol it turns into an emoji, and a text
+  that already reads `<U+` or `<0x` gets its `<` written `<U+003C>`, as
+  the mark of a wrapped line (`↪`) gets its own. The
+  TUI wraps long lines (`↪`) instead of cutting them. The fingerprint covers the text as written, not as shown.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.
