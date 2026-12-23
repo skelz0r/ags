@@ -97,9 +97,6 @@ func (rn *Runner) Execute(ctx context.Context, req Request) *state.Run {
 			return rn.finish(run)
 		}
 		rc.PrecheckOutput = output
-		if unapproved(p, j, run) {
-			return rn.finish(run)
-		}
 	}
 	if req.Hold {
 		run.Status, run.Reason = state.StatusSkipped, state.ReasonCircuit
@@ -169,6 +166,15 @@ func unapproved(p *config.Project, j *config.Job, run *state.Run) bool {
 
 func (rn *Runner) precheck(ctx context.Context, p *config.Project, j *config.Job, run *state.Run, rc config.RunContext) (string, bool) {
 	output, ok := rn.runPrecheck(ctx, p, j, run, rc)
+	if file, changed := p.ChangedSinceLoaded(j); changed {
+		report := fmt.Sprintf("%q changed during the precheck, which may have run it unapproved", file)
+		if ok || run.Status == state.StatusSkipped && strings.HasPrefix(run.Reason, state.ReasonPrecheck) {
+			ok = false
+			run.Status, run.Reason = state.StatusSkipped, state.ReasonUnapproved+": "+report
+		} else {
+			run.Warnings = append(run.Warnings, report)
+		}
+	}
 	if run.Status == state.StatusPrecheckError {
 		rn.notify(state.StatusPrecheckError, run, run.Reason)
 	}

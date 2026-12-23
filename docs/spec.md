@@ -406,11 +406,16 @@ machine without you seeing it.
   - The files follow the rule of `prompt_file`: inside the project,
     symbolic links resolved, regular, named without `..`, else a config
     error.
-  - They are read again right before the precheck and right before the
-    command: one that changed since the job was loaded (a pull while the
+  - They are read again right before the precheck and once it ended: one
+    that changed since the job was loaded (a pull while the
     run waited, or while an invalid config keeps the last valid version
     in use, a precheck that updates the checkout) leaves
-    the run `skipped` (`unapproved`).
+    the run `skipped` (`unapproved`), also when the precheck had found
+    nothing to do.
+  - A file that changed during the precheck may have been run by it
+    before that second look: the reason says so. A precheck that ended
+    in an error or an outage keeps that outcome, and the run gets the
+    same sentence in its `warnings`.
   - A job that declares none keeps the approval it had.
 - Approval stores the fingerprint and the approved text in the state.
   A job never approved, or whose fingerprint changed, is `unapproved`:
@@ -1054,7 +1059,8 @@ last 24 h:
   time), when the command started (`command_started_at`), whether the
   precheck exited 0 with something on stdout (`precheck_found`), how
   long the precheck took (`precheck_seconds`), the lines it wrote to
-  `AGS_PRECHECK_WARNINGS` (`warnings`), what
+  `AGS_PRECHECK_WARNINGS` and a declared file that changed meanwhile
+  (`warnings`), what
   became of its staged state (`staged_state`), for a failed run the
   last 12 non-blank lines of its stderr, control characters removed
   and each line cut at 200 characters (`stderr_tail`, read before the

@@ -300,6 +300,7 @@ type Run struct {
 	SkippedCount int        `json:"skipped_count"`
 	SkippedLast  *time.Time `json:"skipped_last"`
 	ExitCode     *int       `json:"exit_code"`
+	Warnings     []string   `json:"warnings"`
 }
 
 func (w *World) Runs(filters ...string) []Run {

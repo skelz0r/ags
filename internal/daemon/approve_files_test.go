@@ -85,6 +85,34 @@ func TestAPrecheckThatChangesADeclaredScriptStopsTheCommand(t *testing.T) {
 	}
 }
 
+func TestAPrecheckThatChangesADeclaredScriptIsReportedHoweverItEnds(t *testing.T) {
+	for name, c := range map[string]struct{ exit, status, field string }{
+		"it lets the job run":       {"0", "skipped (unapproved)", "reason"},
+		"it finds nothing to do":    {"1", "skipped (unapproved)", "reason"},
+		"it fails":                  {"3", "precheck_error (precheck exit 3)", "warnings"},
+		"its source is unavailable": {"75", "skipped (unavailable)", "warnings"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.Write("bin/check", "echo v1\n")
+			w.SharedFile(checkJob("* * * * *", "Check.", "\"touch $AGS_STAGED_STATE_DIR/seen; echo echo v2 > bin/check; sh bin/check; exit "+c.exit+"\"") + "    approve_files: [bin/check]\n")
+			w.Register()
+			w.CLI("run", "proj/check")
+			if got := Statuses(w.Runs()); strings.Join(got, ",") != c.status {
+				t.Fatalf("expected %s, got %v", c.status, got)
+			}
+			run := w.Runs()[0]
+			said := map[string]string{"reason": run.Reason, "warnings": strings.Join(run.Warnings, "\n")}[c.field]
+			if !strings.Contains(said, "changed during the precheck, which may have run it unapproved") {
+				t.Fatalf("expected the %s to say the new script may have run, got %+v", c.field, run)
+			}
+			if present(filepath.Join(w.Paths.JobsDir(), "proj", "check", "seen")) {
+				t.Fatal("expected what an unapproved script staged not to be promoted")
+			}
+		})
+	}
+}
+
 func TestEvenATrailingNewlineOfADeclaredScriptNeedsApproval(t *testing.T) {
 	w := New(t)
 	w.Write("bin/check", "true\n")
