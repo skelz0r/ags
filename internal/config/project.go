@@ -119,6 +119,13 @@ type Loader struct {
 	SkipIgnoreCheck bool
 	snapshot        map[string]*snapshotFile
 	toApprove       *int
+	prompts         map[field]promptFile
+}
+
+type promptFile struct {
+	text string
+	path string
+	err  error
 }
 
 func (l Loader) countToApprove(size int) error {
@@ -153,6 +160,7 @@ func (l Loader) read(path string) ([]byte, bool, error) {
 
 func (l Loader) Load(name, dir string) (*Project, Issues) {
 	l.snapshot, l.toApprove = map[string]*snapshotFile{}, new(int)
+	l.prompts = map[field]promptFile{}
 	p := &Project{
 		Name:       name,
 		Dir:        dir,
@@ -394,6 +402,15 @@ var errTooMuchToApprove = fmt.Errorf("the jobs up to this one have over %d KiB t
 var errOutsideProject = errors.New("outside the project: a shared file only names files of its project, symbolic links resolved")
 
 func (l Loader) readPromptFile(p *Project, f field) (string, string, error) {
+	read, known := l.prompts[f]
+	if !known {
+		read.text, read.path, read.err = l.resolvePromptFile(p, f)
+		l.prompts[f] = read
+	}
+	return read.text, read.path, read.err
+}
+
+func (l Loader) resolvePromptFile(p *Project, f field) (string, string, error) {
 	path := f.Value
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(p.Dir, path)
