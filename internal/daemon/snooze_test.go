@@ -152,3 +152,14 @@ func TestASnoozeOverOnceItsKeyCameBackStaysOverWhenTheKeyGoesQuietPastItsTTL(t *
 		t.Fatalf("expected the key handed over once within its new TTL, got %q", out)
 	}
 }
+
+func TestASnoozeNeverLastsMoreThanNinetyDays(t *testing.T) {
+	w, run, _ := handedOffWatch(t)
+	if res := w.CLI("snooze", run.ID, "ISSUE-1", "--for", "91d"); res.Exit != 2 || !strings.Contains(res.Stderr, "at most 90d") {
+		t.Fatalf("expected a snooze over 90 days refused, got %+v", res)
+	}
+	if res := w.CLI("snooze", run.ID, "ISSUE-1", "--for", "213504d"); res.Exit != 2 {
+		t.Fatalf("expected a number of days too large to count refused, got %+v", res)
+	}
+	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "90d")
+}

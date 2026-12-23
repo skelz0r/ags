@@ -22,6 +22,8 @@ const SnoozedFileName = "ags-snoozed.json"
 
 const reasonLimit = 500
 
+const snoozeMax = 90 * 24 * time.Hour
+
 type snoozedFile struct {
 	Keys map[string]Snooze `json:"keys"`
 }
@@ -70,6 +72,9 @@ func (a *App) snooze(args []string) (result, error) {
 	d, err := config.ParseDuration(*forText)
 	if err != nil || d <= 0 {
 		return result{}, usageError("--for: expected a duration such as 12h or 7d, got %q", *forText)
+	}
+	if d > snoozeMax {
+		return result{}, usageError("--for: at most %s, got %q: snooze the key again when it comes back", config.FormatDuration(snoozeMax), *forText)
 	}
 	var above *int64
 	if *aboveText != "" {

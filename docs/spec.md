@@ -625,8 +625,8 @@ usage.
   also ends the snooze as soon as `ags seen --counted` gets a count of
   at least `n` for the key, for an item that matters again once it
   grows (an error whose occurrences explode); a precheck that passes
-  no count keeps the snooze to its duration, which stays required: a
-  snooze never lasts for good. The count is the source's own, given
+  no count keeps the snooze to its duration, which stays required and
+  goes up to 90 days: a snooze never lasts for good. The count is the source's own, given
   absolute: the agent reads the current one and sets the ceiling. The snoozes
   are written to `ags-snoozed.json` in the job's `AGS_JOB_STATE_DIR`,
   straight and under a lock, never through the staged state: the
