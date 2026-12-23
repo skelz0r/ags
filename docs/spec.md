@@ -446,7 +446,10 @@ machine without you seeing it.
   leaves its parts ambiguous is shown whole, removed then added.
 - Before their question, `ags add` and `ags approve` repeat for each job
   how many lines there are to review above and the length of the precheck
-  that runs, since the start may have scrolled away.
+  that runs, since the start may have scrolled away. The TUI says how
+  many lines and jobs are left below, and takes `y` only once the end of
+  the diff was reached, in a window of 5 rows and 8 columns
+  at least.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.
@@ -475,7 +478,8 @@ machine without you seeing it.
   command, origin (shared or local), next run, last run and its status,
   paused and approval state. `n` new job, `e` edit (opens `$EDITOR` on the file at
   the job's line), `d` delete (with confirmation), `p` pause / resume,
-  `r` run now, `A` approve (shows the diff), `enter` runs of the job.
+  `r` run now, `A` approve (shows the diff: `space` / `pgdown` and
+  `pgup` move by a page), `enter` runs of the job.
 - **All jobs**: the same screen for every registered project at once,
   with a project column first, in the order of `ags jobs` (projects by
   name, then the order of their files), and the errors and warnings of
