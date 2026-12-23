@@ -9,6 +9,7 @@ const silentSkipReason = "rien à faire"
 
 func SilentSkipFix(precheck string) (string, bool) {
 	lines := strings.Split(strings.TrimRight(precheck, "\n"), "\n")
+	last := lastCommand(lines)
 	changed := false
 	for i, line := range lines {
 		body := strings.TrimSpace(line)
@@ -20,7 +21,7 @@ func SilentSkipFix(precheck string) (string, bool) {
 		case strings.HasSuffix(body, "|| exit 1") && !strings.Contains(strings.TrimSuffix(body, "|| exit 1"), "exit"):
 			lines[i] = strings.TrimSuffix(line, "exit 1") + fmt.Sprintf("{ echo %s; exit 1; }", shellQuote(fmt.Sprintf("%s (ligne %d du precheck)", silentSkipReason, i+1)))
 			changed = true
-		case i == lastCommand(lines) && bareTest(body):
+		case i == last && bareTest(body):
 			lines[i] = fmt.Sprintf("%s || { echo %s; exit 1; }", line, shellQuote(silentSkipReason+" : "+body+" est faux"))
 			changed = true
 		}

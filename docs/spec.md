@@ -1135,6 +1135,7 @@ last 24 h:
     it, a line ending `|| exit 1` gets that echo in a group, and a
     last line that is a bare `test …` or `[ … ]` gets
     `|| { echo 'rien à faire : <the test> est faux'; exit 1; }`.
+    A fix whose diff is longer than what an approval shows is not offered.
     Its signature is its kind (and the `ref` for
     `loop`), so a chronic signal is not posted again when its numbers
     move. A notice (`missed`, the daemon's health, an advisory

@@ -193,3 +193,23 @@ func TestAProjectPastALimitDoesNotStopTheOthers(t *testing.T) {
 		t.Fatalf("expected the broken one notified once, got %+v", w.Notes.Notes)
 	}
 }
+
+func TestAFixTooLongToShowIsNotOffered(t *testing.T) {
+	w := New(t)
+	enableHealth(w)
+	w.SharedFile("version: 1\ntimezone: Europe/Paris\njobs:\n  watch:\n    schedule: \"0 4 * * *\"\n    prompt: Handle it.\n    precheck: |\n" +
+		strings.Repeat("      true || exit 1\n", 400) + "      exit 1\n")
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 3, 59, 30), At(19, 4, 1, 0), 30*time.Second)
+	post := onlyPost(t, w.NavettePostsFor("ags:proj:watch"), "waiting")
+	if !strings.Contains(post.Flags["--title"], "saute sans dire pourquoi") {
+		t.Fatalf("expected the silent skip item, got %q", post.Flags["--title"])
+	}
+	if strings.Contains(post.Flags["--description"], "```diff") || strings.Contains(strings.Join(optionsOf(post), ","), "Approuver") {
+		t.Fatalf("expected no fix to approve, got %v %.600s", optionsOf(post), post.Flags["--description"])
+	}
+	if len(optionsOf(post)) == 0 {
+		t.Fatal("expected the other actions still offered")
+	}
+}
