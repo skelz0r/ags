@@ -135,7 +135,7 @@ func (a *App) logf(format string, args ...any) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s %s\n", a.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
+	fmt.Fprintf(f, "%s %s\n", a.Now().Format(time.RFC3339), diff.VisibleLine(fmt.Sprintf(format, args...)))
 }
 
 const summaryLimit = 2000

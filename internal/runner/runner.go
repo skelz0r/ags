@@ -512,23 +512,27 @@ func describeExit(code *int) string {
 }
 
 func firstLines(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) > 500 {
-		s = s[:500] + "…"
+	lines := strings.Split(strings.ToValidUTF8(s, ""), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(strings.Map(printable, line), " ")
 	}
-	return s
+	return cut(strings.TrimSpace(strings.Join(lines, "\n")), 500)
 }
 
 func firstLine(s string) string {
-	for _, line := range strings.Split(s, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			if len(line) > 200 {
-				line = line[:200] + "…"
-			}
-			return line
+	for _, line := range strings.Split(strings.ToValidUTF8(s, ""), "\n") {
+		if line = strings.TrimSpace(strings.Map(printable, line)); line != "" {
+			return cut(line, 200)
 		}
 	}
 	return ""
+}
+
+func cut(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "") + "…"
 }
 
 const (

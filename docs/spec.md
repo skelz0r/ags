@@ -1031,7 +1031,9 @@ Error codes: `usage`, `invalid_config` (both exit 2), `not_found`,
   line when an entry ends, except an occurrence folded into a series
   of skips; and a `reported` line for each `ags report`, with its
   status, summary and ref. `ags run` writes its `started` and end
-  lines there too, so `tail -f daemon.log` follows every run.
+  lines there too, so `tail -f daemon.log` follows every run. Every
+  entry is one line, whatever the text it quotes: line breaks become
+  spaces, control and invisible characters are shown (`<U+001B>`).
 
 ## Schedule semantics
 
@@ -1140,7 +1142,8 @@ last 24 h:
     and its stderr, which is an error: when it is killed, the log says
     where it was.
 - Exit 0: the job runs. Exit 1 with nothing on stderr: `skipped`
-  (`precheck`), its stdout kept as the reason. Exit 1 after writing to
+  (`precheck`), its stdout kept as the reason, control characters
+  removed. Exit 1 after writing to
   stderr, any other exit code or a timeout: `precheck_error`, not run,
   notified, its reason the exit and the first line of stderr. Ruby,
   Python and Node exit 1 on an uncaught exception, so without the

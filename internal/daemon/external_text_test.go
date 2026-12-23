@@ -78,3 +78,17 @@ func TestTheJSONOutputKeepsTheTextAsWritten(t *testing.T) {
 		t.Fatalf("expected the raw precheck output, got %q", log)
 	}
 }
+
+func TestAMultiLineReasonNeitherForgesALogLineNorALineOfShow(t *testing.T) {
+	w, runs := runExternalText(t)
+
+	for what, text := range map[string]string{"daemon.log": daemonLog(t, w), "ags show": w.MustCLI("show", runs["skips"].ID).Stdout} {
+		expectNoControl(t, what, text)
+		if !strings.Contains(text, "proj/other succeeded") || strings.Contains(text, "\nproj/other succeeded\n\n") || strings.Contains(strings.Split(text, "--- ")[0], "\nproj/other") {
+			t.Fatalf("expected the second line of the reason to stay under the first in %s, got:\n%s", what, text)
+		}
+	}
+	if !strings.Contains(daemonLog(t, w), "nothing [2Jnew proj/other succeeded\n") {
+		t.Fatalf("expected the reason on a single line of daemon.log, got:\n%s", daemonLog(t, w))
+	}
+}
