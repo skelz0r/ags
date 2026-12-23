@@ -210,20 +210,38 @@ func (r Result) Decode(t *testing.T, v any) {
 
 func (w *World) CLI(args ...string) Result {
 	w.T.Helper()
-	return w.run("", false, args)
+	return w.run(strings.NewReader(""), false, args)
 }
 
 func (w *World) CLIAnswering(answer string, args ...string) Result {
 	w.T.Helper()
-	return w.run(answer+"\n", true, args)
+	return w.run(strings.NewReader(answer+"\n"), true, args)
 }
 
-func (w *World) run(input string, tty bool, args []string) Result {
+type readerAfter struct {
+	io.Reader
+	before func()
+}
+
+func (r *readerAfter) Read(p []byte) (int, error) {
+	if r.before != nil {
+		r.before()
+		r.before = nil
+	}
+	return r.Reader.Read(p)
+}
+
+func (w *World) CLIAnsweringAfter(before func(), answer string, args ...string) Result {
+	w.T.Helper()
+	return w.run(&readerAfter{Reader: strings.NewReader(answer + "\n"), before: before}, true, args)
+}
+
+func (w *World) run(input io.Reader, tty bool, args []string) Result {
 	w.T.Helper()
 	var stdout, stderr bytes.Buffer
 	app := &cli.App{
 		Getenv:   w.getenv,
-		Stdin:    strings.NewReader(input),
+		Stdin:    input,
 		IsTTY:    tty,
 		Width:    func() int { return w.Width },
 		Stdout:   &stdout,

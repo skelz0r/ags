@@ -34,10 +34,18 @@ func (a *App) writeEdits(t *target, edits map[string]config.Edit, order []string
 			return nil, failure(CodeError, "%s: %v", file, err)
 		}
 	}
+	if (config.Loader{}).LocalSum(t.project.LocalFile) != t.project.LocalSum {
+		return nil, failure(CodeStale, "%s changed since this command read it: nothing written, run it again", t.project.LocalFile)
+	}
 	m, machineIssues := a.loadMachine()
 	p, issues := config.Loader{Machine: m, Overrides: updated, SkipIgnoreCheck: true}.Load(t.project.Name, t.project.Dir)
 	if issues = append(machineIssues, issues...); len(issues) > 0 {
 		return nil, invalid(map[string]any{"errors": issues}, issues)
+	}
+	if updated[p.LocalFile] != nil {
+		if err := a.keepAccepted(t.project, p); err != nil {
+			return nil, err
+		}
 	}
 	for _, file := range order {
 		data, ok := updated[file]
@@ -52,7 +60,29 @@ func (a *App) writeEdits(t *target, edits map[string]config.Edit, order []string
 			return nil, err
 		}
 	}
+	t.project.LocalSum = config.Loader{}.LocalSum(t.project.LocalFile)
 	return p, nil
+}
+
+func (a *App) keepAccepted(read, written *config.Project) error {
+	st, err := a.readState()
+	if err != nil {
+		return err
+	}
+	if refused := st.CheckLocal(read); len(refused) > 0 {
+		return invalid(map[string]any{"errors": refused}, refused)
+	}
+	if len(st.CheckLocal(written)) == 0 {
+		return nil
+	}
+	store, err := a.store()
+	if err != nil {
+		return err
+	}
+	return store.Update(func(st *state.State) error {
+		st.AcceptLocal(written)
+		return nil
+	})
 }
 
 func (a *App) setEnabled(args []string, name string, enabled bool) (result, []*config.Job, error) {
@@ -155,6 +185,19 @@ func (a *App) pauseKept(args []string, refused *Error) (result, error) {
 	}
 	_, issues = edited.Load(name, entry.Path)
 	remaining = append(remaining, issues...)
+	before := &config.Project{Name: name, LocalFile: file, LocalSum: config.Loader{}.LocalSum(file)}
+	written := &config.Project{Name: name, LocalFile: file, LocalSum: edited.LocalSum(file)}
+	if err := store.Update(func(st *state.State) error {
+		if len(st.CheckLocal(before)) > 0 {
+			st.RefuseLocal(file, written.LocalSum)
+		} else {
+			st.AcceptLocal(written)
+		}
+		remaining = append(remaining, st.CheckLocal(written)...)
+		return nil
+	}); err != nil {
+		return result{}, err
+	}
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(file); err == nil {
 		mode = info.Mode().Perm()

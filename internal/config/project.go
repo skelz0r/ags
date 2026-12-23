@@ -197,7 +197,8 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 	local, localIssues := l.parseFile(p.LocalFile, false)
 	issues.merge(sharedIssues)
 	issues.merge(localIssues)
-	if local.Exists {
+	present := local.Exists || isLink(p.LocalFile)
+	if present {
 		issues = append(issues, l.checkUntracked(p)...)
 		issues = append(issues, l.checkUnchanged(p, before)...)
 	}
@@ -211,8 +212,8 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	if local.Exists {
-		p.LocalReview, p.LocalSum = l.localReview(p, local), l.localSum(p)
+	if present {
+		p.LocalReview, p.LocalSum = l.localReview(p, local), l.LocalSum(p.LocalFile)
 	}
 	return p, nil
 }
@@ -221,11 +222,22 @@ func (p *Project) LocalReviewFingerprint() string {
 	return fingerprint(p.LocalReview)
 }
 
-func (l Loader) localSum(p *Project) string {
-	if target, err := os.Readlink(p.LocalFile); err == nil {
+func isLink(path string) bool {
+	_, err := os.Readlink(path)
+	return err == nil
+}
+
+func (l Loader) LocalSum(file string) string {
+	if target, err := os.Readlink(file); err == nil && l.Overrides[file] == nil {
 		return fingerprint("link:" + target)
 	}
-	data, _, _ := l.read(p.LocalFile)
+	if l.snapshot == nil {
+		l.snapshot = map[string]*snapshotFile{}
+	}
+	data, exists, err := l.read(file)
+	if !exists && err == nil {
+		return ""
+	}
 	return fingerprint(string(data))
 }
 

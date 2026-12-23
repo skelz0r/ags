@@ -41,7 +41,7 @@ func (l Loader) Pausable(name, dir string) (func(job string) bool, Issues) {
 		return nil, issues
 	}
 	local, issues := l.parseFile(p.LocalFile, false)
-	if local.Exists {
+	if local.Exists || isLink(p.LocalFile) {
 		issues = append(issues, l.checkUntracked(p)...)
 	}
 	shared, sharedIssues := l.parseFile(p.SharedFile, true)

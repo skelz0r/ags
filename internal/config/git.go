@@ -171,7 +171,7 @@ func (l Loader) checkUntracked(p *Project) Issues {
 	repo, name, issues := trackedAs(p.LocalFile)
 	if name != "" {
 		issues.add(p.LocalFile, 0, trackedLocalFile, name, repo.root)
-		issues[0].trackedSum = l.localSum(p)
+		issues[0].trackedSum = l.LocalSum(p.LocalFile)
 	}
 	for _, link := range linksTo(p.Dir) {
 		if len(issues) > 0 {
@@ -179,7 +179,7 @@ func (l Loader) checkUntracked(p *Project) Issues {
 		}
 		if repo, name, issues = trackedAs(link); name != "" {
 			issues.add(p.LocalFile, 0, trackedDirectoryLink, link, repo.root)
-			issues[0].trackedSum = l.localSum(p)
+			issues[0].trackedSum = l.LocalSum(p.LocalFile)
 		}
 	}
 	return issues

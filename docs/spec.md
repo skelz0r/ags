@@ -372,7 +372,10 @@ it, take it out of git (`git rm --cached`), ignore it, then `ags approve
   without you reading the file. The hash of the refused content is kept
   in `state.json` (`refused_local`) and that content stays a config error
   until `ags approve` or `ags add` has shown it. A content you changed
-  since is yours. ags only knows what it saw: a file tracked and
+  since is yours. When a command of ags edits the file (`ags pause`,
+  `ags new --local`), what it writes keeps the standing of the file it
+  read: refused if it was, accepted if it was. It writes nothing if the
+  file changed meanwhile. ags only knows what it saw: a file tracked and
   untracked again between two ticks, no command loading the project
   meanwhile, is not remembered. Of a link, the target's name is kept
   instead of the content: a new content behind it stays refused.
@@ -851,8 +854,8 @@ usage.
     within 7 days, with the count of occurrences: the job has not run
     since. Occurrences missed before a run that caught up are not
     listed, the job ran;
-  - `unapproved`: an enabled shared job never approved or changed
-    since, with its `fingerprint` (what `ags approve --fingerprints`
+  - `unapproved`: an enabled job never approved or changed since, or a
+    local job whose project preprompt is, with its `fingerprint` (what `ags approve --fingerprints`
     expects), file and line;
   - health signals, derived from the same entries, in this order of
     urgency among the kinds above:
