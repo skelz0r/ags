@@ -11,7 +11,8 @@ import (
 
 type pendingApprovals struct {
 	Pending []struct {
-		Diff string `json:"diff"`
+		Diff      string `json:"diff"`
+		LocalText string `json:"local_text"`
 	} `json:"pending"`
 }
 
@@ -81,6 +82,42 @@ func TestAPrecheckCannotImitateTheHeadersOfTheTextToApprove(t *testing.T) {
 	}
 	if w.CLI("run", "proj/check", "--json").Error == nil {
 		t.Fatal("a job answered no must stay unapproved")
+	}
+}
+
+func TestAnApprovalSaysWhatTheLocalFileReplaces(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	w.LocalFile("jobs:\n  check:\n    catch_up: 2h\n    precheck: \"echo mine\\u200B\"\n")
+	const local = ".ags.local.yml replaces this on your machine, without approval:\n  precheck: echo mine<U+200B>\n"
+
+	if out := w.CLIAnswering("n", "add", w.ProjectDir, "--name", "proj").Stdout; !strings.Contains(out, local) {
+		t.Fatalf("expected ags add to show the local precheck, got %s", out)
+	}
+	if out := w.CLIAnswering("n", "approve", "proj").Stdout; !strings.Contains(out, local) {
+		t.Fatalf("expected ags approve to show the local precheck, got %s", out)
+	}
+	var shown pendingApprovals
+	w.CLI("approve", "proj", "--json").Decode(t, &shown)
+	if shown.Pending[0].LocalText != local {
+		t.Fatalf("expected the local precheck in what the TUI reads, got %q", shown.Pending[0].LocalText)
+	}
+
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+	item := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval"), "waiting").Flags["--description"]
+	if !strings.Contains(item, "`.ags.local.yml` replaces its `precheck` on this Mac") || strings.Contains(item, "echo mine") {
+		t.Fatalf("expected the inbox to name the replaced field without its content, got %s", item)
+	}
+}
+
+func TestAnApprovalWithoutLocalReplacementSaysNothingOfTheLocalFile(t *testing.T) {
+	w := New(t)
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	w.LocalFile("jobs:\n  check:\n    catch_up: 2h\n")
+	if out := w.CLIAnswering("y", "add", w.ProjectDir, "--name", "proj").Stdout; strings.Contains(out, ".ags.local.yml") || !strings.Contains(out, "approved 1 shared job(s)") {
+		t.Fatalf("expected no word of a local field that is not approved, got %s", out)
 	}
 }
 
@@ -162,5 +199,21 @@ func TestAPrecheckOnOneLineOfABlockKeepsTheApprovalItHad(t *testing.T) {
 	const before = "+ command: (default)\n+ precheck: true\n+ \n+ project preprompt:\n+ prompt:\n+   Check.\n"
 	if shown.Pending[0].Diff != before {
 		t.Fatalf("expected the text approved by earlier versions, got %q", shown.Pending[0].Diff)
+	}
+}
+
+func TestTheInboxFollowsALocalReplacementOfAJobWaitingForApproval(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(checkJob("* * * * *", "Check.", "true"))
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+	w.Write(".ags/mine.md", "Mine.\n")
+	w.LocalFile("jobs:\n  check:\n    prompt_file: .ags/mine.md\n")
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
+	item := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval")[1:], "waiting").Flags["--description"]
+	if !strings.Contains(item, "`.ags.local.yml` replaces its `prompt` on this Mac") {
+		t.Fatalf("expected the item to name the replaced field at once, got %s", item)
 	}
 }

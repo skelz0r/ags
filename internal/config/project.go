@@ -632,6 +632,37 @@ func section(name, value string) string {
 	return name + ": " + value + "\n"
 }
 
+func (j *Job) ApprovedFieldsReplaced() []string {
+	var names []string
+	for _, name := range j.LocalOverrides {
+		switch name {
+		case "command", "precheck", "prompt":
+			names = append(names, name)
+		case "prompt_file":
+			names = append(names, "prompt")
+		}
+	}
+	return names
+}
+
+func (j *Job) LocalText() string {
+	var b strings.Builder
+	for _, name := range j.ApprovedFieldsReplaced() {
+		switch name {
+		case "command":
+			b.WriteString(section(name, j.CommandName))
+		case "precheck":
+			b.WriteString(section(name, j.Precheck))
+		case "prompt":
+			b.WriteString("prompt:\n" + indentBlock(j.Prompt))
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return LocalFileName + " replaces this on your machine, without approval:\n" + indentBlock(b.String())
+}
+
 func indentBlock(text string) string {
 	text = strings.TrimRight(text, "\n")
 	if text == "" {

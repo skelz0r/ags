@@ -561,6 +561,11 @@ func (m *model) approvalLines() (lines []string, heads []int) {
 			lines = append(lines, titleStyle.Render(l))
 		}
 		lines = append(lines, diff.Style(diff.Wrap(p.Diff, m.width), render(okStyle), render(errorStyle))...)
+		if p.LocalText != "" {
+			for _, l := range strings.Split(strings.TrimRight(diff.Wrap(p.LocalText, m.width), "\n"), "\n") {
+				lines = append(lines, warnStyle.Render(l))
+			}
+		}
 	}
 	return lines, heads
 }

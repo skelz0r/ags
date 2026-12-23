@@ -115,6 +115,7 @@ type approvalView struct {
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
 	Fingerprint string `json:"fingerprint"`
+	LocalText   string `json:"local_text,omitempty"`
 }
 
 func (a *App) approve(args []string) (result, error) {
@@ -153,7 +154,7 @@ func (a *App) approve(args []string) (result, error) {
 		}
 		pending = append(pending, j)
 		previous, seen := st.Approvals[j.Key()]
-		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint}
+		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint, LocalText: diff.Visible(j.LocalText())}
 		if seen {
 			v.Diff = diff.ApprovalLines(previous.Text, j.ApprovalText)
 		} else {
@@ -168,8 +169,11 @@ func (a *App) approve(args []string) (result, error) {
 		for _, l := range diff.Style(a.wrap(v.Diff), added, removed) {
 			b.WriteString(l + "\n")
 		}
+		if v.LocalText != "" {
+			b.WriteString(a.wrap(v.LocalText))
+		}
 		b.WriteString("\n")
-		summary.WriteString(reviewSummary(j, a.wrap(v.Diff)))
+		summary.WriteString(reviewSummary(j, a.wrap(v.Diff+v.LocalText)))
 	}
 	if len(pending) == 0 {
 		return result{data: map[string]any{"approved": []string{}, "pending": views}, text: "nothing to approve"}, nil

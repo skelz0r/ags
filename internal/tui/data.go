@@ -100,6 +100,7 @@ type pendingApproval struct {
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
 	Fingerprint string `json:"fingerprint"`
+	LocalText   string `json:"local_text"`
 }
 
 func (c client) pending(target string) ([]pendingApproval, error) {

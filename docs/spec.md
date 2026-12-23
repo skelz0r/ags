@@ -450,6 +450,10 @@ machine without you seeing it.
   many lines and jobs are left below, and takes `y` only once the end of
   the diff was reached, in a window of 5 rows and 8 columns
   at least.
+- When the local file replaces the command, the precheck or the prompt,
+  what replaces it is shown after the diff (`local_text` in `--json`).
+  The inbox item names the replaced fields only: local content is not
+  sent out. It still needs no approval.
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.

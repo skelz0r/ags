@@ -95,7 +95,7 @@ func (a *App) add(args []string) (result, error) {
 	if len(pending) > 0 && !*approve && !a.json && a.IsTTY && !a.dispatched() {
 		var summary strings.Builder
 		for _, j := range pending {
-			text := a.wrap(diff.Visible(j.ApprovalText))
+			text := a.wrap(diff.Visible(j.ApprovalText + j.LocalText()))
 			fmt.Fprintf(a.Stdout, "--- %s\n%s\n", j.Key(), text)
 			summary.WriteString(reviewSummary(j, text))
 		}
