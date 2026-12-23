@@ -92,3 +92,16 @@ func TestAMultiLineReasonNeitherForgesALogLineNorALineOfShow(t *testing.T) {
 		t.Fatalf("expected the reason on a single line of daemon.log, got:\n%s", daemonLog(t, w))
 	}
 }
+
+func TestAReportRefIsOneShortLine(t *testing.T) {
+	w, runs := runExternalText(t)
+	id := runs["hands-off"].ID
+
+	for _, ref := range []string{"a1b2c3d\nforged", "a\tb", "a\x1b[2J", "a\u202eb", strings.Repeat("a", 501)} {
+		res := w.CLI("report", id, "--status", "done", "--summary", "ok", "--ref", ref)
+		if res.Exit != 2 || !strings.Contains(res.Stderr, "--ref") {
+			t.Fatalf("expected --ref %q to be refused, got exit %d: %s", ref, res.Exit, res.Stderr)
+		}
+	}
+	w.MustCLI("report", id, "--status", "done", "--summary", "ok", "--ref", "commit a1b2c3d")
+}

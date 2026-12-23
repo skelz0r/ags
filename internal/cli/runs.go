@@ -138,7 +138,10 @@ func (a *App) logf(format string, args ...any) {
 	fmt.Fprintf(f, "%s %s\n", a.Now().Format(time.RFC3339), diff.VisibleLine(fmt.Sprintf(format, args...)))
 }
 
-const summaryLimit = 2000
+const (
+	summaryLimit = 2000
+	refLimit     = 500
+)
 
 func (a *App) refuseOtherJob(store *state.Store, named *state.Run) error {
 	id := a.Getenv("AGS_RUN_ID")
@@ -170,6 +173,13 @@ func (a *App) report(args []string) (result, error) {
 	case len(text) > summaryLimit:
 		return result{}, usageError("--summary is %d bytes, over %d: a sentence or two, the details belong in the commit, pull request or issue given as --ref", len(text), summaryLimit)
 	}
+	link := strings.TrimSpace(*ref)
+	switch {
+	case len(link) > refLimit:
+		return result{}, usageError("--ref is %d bytes, over %d: a commit, a pull request or a URL", len(link), refLimit)
+	case strings.ContainsAny(link, "\n\t") || diff.Visible(link) != link:
+		return result{}, usageError("--ref takes one line without control nor invisible characters: a commit, a pull request or a URL")
+	}
 	store, err := a.store()
 	if err != nil {
 		return result{}, err
@@ -181,7 +191,7 @@ func (a *App) report(args []string) (result, error) {
 	if err := a.refuseOtherJob(store, found); err != nil {
 		return result{}, err
 	}
-	run, err := store.Report(found.ID, state.Report{Status: *status, Summary: text, Ref: strings.TrimSpace(*ref), At: a.Now()})
+	run, err := store.Report(found.ID, state.Report{Status: *status, Summary: text, Ref: link, At: a.Now()})
 	if errors.Is(err, state.ErrNotReportable) {
 		return result{}, failure(CodeNotReportable, "%v", err)
 	}

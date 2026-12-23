@@ -755,8 +755,9 @@ so does `ags seen`, whose keys a precheck reads back.
   or not concerned, usually without ref; `failed`: tried and could
   not; `blocked`: needs a human. The summary is free text, a sentence
   or two (2,000 bytes at most), the details belonging in what `--ref`
-  points to. A second report replaces the first: one report per run,
-  no history of steps; ags is not a task tracker. Accepted while the
+  points to. The ref is one line of 500 bytes at most, without control
+  nor invisible characters. A second report replaces the first: one
+  report per run, no history of steps; ags is not a task tracker. Accepted while the
   run is still `running` (a `claude -p` agent reports before it
   exits) and after it ended; refused with `not_reportable` for an
   entry whose command never started (`skipped`, `missed`,
