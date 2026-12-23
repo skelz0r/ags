@@ -418,7 +418,10 @@ machine without you seeing it.
 - Approving shows the diff against the last approved version, or the
   whole job the first time: added lines in green, removed ones in red,
   as in the TUI. Colors only on a terminal, without `NO_COLOR`; `--json`
-  keeps the diff plain.
+  keeps the diff plain. Two versions too different to compare line by
+  line (past 4 million pairs of lines, the lines they start and end with
+  in common left out) show every line of the old one removed, then every
+  line of the new one added: longer to read, nothing left out.
 - What is shown to be approved hides nothing, in the CLI (`ags add` and
   `--json` included), the TUI and the inbox: control characters other
   than tab and newline, characters that reverse the writing direction,
