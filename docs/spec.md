@@ -132,7 +132,8 @@ gets no `blocked` nor `health` item until it adds them. An agent's
   `notify-send`, silently nothing when it is not installed, given up
   after 5 s; `macos` is
   an older name for it. One notification per event; `no_report` is not
-  sent there.
+  sent there. Its text is shown as text: never part of the AppleScript,
+  its markup and backslashes escaped for `notify-send`.
 - `navette`: the daemon runs `navette post` (found in the `PATH` the
   daemon was installed with) to keep one inbox item per job that has a
   problem, see below.
