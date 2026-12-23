@@ -11,13 +11,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	NavetteProgram = "navette"
 	NavetteType    = "ags"
 	navetteTimeout = 20 * time.Second
+
+	descriptionMax = 100_000
+	clippedNote    = "\n\n[…] Texte coupé, trop long pour l'inbox."
 )
 
 var paneVariables = []string{"CLAUDE_CODE_BRIDGE_SESSION_ID", "HERDR_PANE_ID"}
@@ -82,8 +87,8 @@ func (n Navette) Post(ctx context.Context, item NavetteItem) error {
 	ctx, cancel := context.WithTimeout(ctx, navetteTimeout)
 	defer cancel()
 	args := []string{"post",
-		"--key", item.Key, "--type", NavetteType, "--title", item.Title,
-		"--status", item.Status, "--description", item.Description}
+		"--key", item.Key, "--type", NavetteType, "--title", withoutNUL(item.Title),
+		"--status", item.Status, "--description", clipped(withoutNUL(item.Description))}
 	if item.Target != "" && len(item.Options) > 0 {
 		args = append(args, "--target", item.Target)
 		for _, option := range item.Options {
@@ -105,12 +110,28 @@ func (n Navette) Post(ctx context.Context, item NavetteItem) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, syscall.E2BIG) || errors.Is(err, syscall.EINVAL) {
+		return &RefusedError{Reason: "the client cannot be started with this item: " + err.Error()}
+	}
 	reason := clientError(string(out))
 	var exit *exec.ExitError
 	if ctx.Err() == nil && errors.As(err, &exit) && refusal(exit.ExitCode(), reason) {
 		return &RefusedError{Reason: cmp.Or(reason, err.Error())}
 	}
 	return fmt.Errorf("navette post: %v: %s", err, reason)
+}
+
+func withoutNUL(text string) string { return strings.ReplaceAll(text, "\x00", "") }
+
+func clipped(text string) string {
+	if len(text) <= descriptionMax {
+		return text
+	}
+	end := descriptionMax - len(clippedNote)
+	for !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + clippedNote
 }
 
 func refusal(exitCode int, reason string) bool {

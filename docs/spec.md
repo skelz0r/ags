@@ -1169,11 +1169,14 @@ last 24 h:
     one line each (run id, date, status, and for a report its status
     and summary cut at 100 characters; 5 at most, then how many
     more), then what to do. It offers « Diagnostiquer et corriger »
-    (`diagnose`), « C’est normal pour ce job » (`mute`, the signal is
+    (`diagnose`), « C’est normal pour ce job (<signal>) » (`mute`, the signal is
     left out of this job's items, `ags attention` and `ags doctor`
-    until `ags unmute`) and « Rappeler dans 7 jours » (`snooze`, the
+    until `ags unmute`) and « Rappeler dans 7 jours (<signal>) » (`snooze`, the
     item closes and comes back 7 calendar days later if the signal is
-    still there; `ags attention` and `ags doctor` still show it). The
+    still there; `ags attention` and `ags doctor` still show it). Both
+    labels name the signal (`loop`, `slow_precheck`): a job has one
+    item for all its signals, so a click made for one that the item
+    no longer shows matches nothing and silences nothing. The
     apostrophe of the mute label is typographic: a label holding a
     straight quote is none the dispatched session may pass. A click
     carries a label only, a free text comes alone: the brief of a free
@@ -1280,7 +1283,11 @@ last 24 h:
     `approve_files` lists only, never
     `.ags.local.yml`, whose overrides run without approval. A forged
     or outdated label, an item already closed, a job changed since the
-    post: nothing runs, the session is told so.
+    post: nothing runs, the session is told so. Nor does anything run
+    once `navette` is no longer in `notifications.channels`: `ags
+    action` refuses, and an item clicked meanwhile is posted again with
+    its options if the channel comes back. The same goes for a click
+    refused because the job cannot be loaded.
   - `precheck_error` and `failed` items offer « Relancer » and
     « Diagnostiquer », and say so in their « À faire » when the project
     can be dispatched to. « Relancer » (`rerun`) runs the job as
@@ -1318,7 +1325,8 @@ last 24 h:
     program and socket, the item's key and the fingerprint and run of
     the action. It records before carrying the action out, and also
     on a refusal (item already resolved, label not offered, job
-    changed): that session has nothing left to do. A session the user
+    changed, channel off): that session has nothing left to do, unless
+    an earlier action on the item still keeps it. A session the user
     runs by hand, without `NAVETTE_DISPATCHED`, is never recorded: its
     tab is theirs. The pane is due for closing once its item is
     resolved: closed, or posted again with no action of the same
@@ -1331,7 +1339,11 @@ last 24 h:
     counting as idle only without an agent, or a tmux window with
     output in the last 2 minutes) waits for a later tick;
     an idle one is closed with its tab when the tab holds it alone,
-    else alone, never a tab with other panes. Several actions on one
+    else alone, never a tab with other panes. tmux is only spoken to
+    through a socket that belongs to you, in a directory of yours or of
+    root that others cannot write to (or a sticky one): the recorded
+    path outlives a reboot that clears `/tmp`, and anything else found
+    there counts as a pane that is gone. Several actions on one
     item record several panes, all closed at its resolution. A pane
     still busy, or a multiplexer unreachable, 12 hours after its item
     was resolved is given up and logged.
@@ -1362,13 +1374,16 @@ last 24 h:
       rate limit. The daemon stops there without trying the other
       items, logs it once and retries 5 minutes later;
     - a refusal of this item: exit 2 of the client (usage error, such
-      as a target), or any other failure, an HTTP 500 included. The
+      as a target), an item the system cannot pass to the client (its
+      arguments too long), or any other failure, an HTTP 500 included. The
       next items go out in the same tick. The refused one is recorded
       in `state.json` (`navette_refused`), logged once per reason,
       listed by `ags attention` and `ags doctor`, and tried again
       after an hour, or at once when its status or the problem behind
       it changes. It is forgotten once posted or once its problem is
       gone.
+    A description over 100,000 bytes (navette takes 100,000
+    characters) is cut with a note, and NUL bytes are dropped.
     The client exits 1 for both, so an outage is told by the start of
     its message; a message ags does not know counts as a refusal, which
     costs one attempt per item instead of silencing the inbox.

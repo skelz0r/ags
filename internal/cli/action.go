@@ -41,6 +41,13 @@ func (a *App) action(args []string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
+	if m, issues := a.loadMachine(); len(issues) == 0 && !m.HasChannel(config.ChannelNavette) {
+		a.recordPane(store, key, state.NavetteAction{}, true)
+		if _, offered := st.Navette[key].Action(*label); offered {
+			repostAfter(store, key, time.Time{})
+		}
+		return result{}, failure(CodeStale, "the navette channel is off in %s: nothing run", a.paths.MachineConfig())
+	}
 	item, open := st.Navette[key]
 	if !open {
 		a.recordPane(store, key, state.NavetteAction{}, true)
@@ -57,6 +64,7 @@ func (a *App) action(args []string) (result, error) {
 	t, err := a.resolve(act.Job, true)
 	if err != nil {
 		a.recordPane(store, key, act, true)
+		repostAfter(store, key, time.Time{})
 		return result{}, failure(CodeStale, "%s cannot be loaded, nothing run: %v", act.Job, err)
 	}
 	if t.job.Fingerprint != act.Fingerprint {
@@ -157,6 +165,12 @@ func (a *App) recordPane(store *state.Store, key string, act state.NavetteAction
 		p.ResolvedAt = p.At
 	}
 	err = store.Update(func(st *state.State) error {
+		stillAtWork := func(known state.DispatchedPane) bool {
+			return known.Mux == p.Mux && known.ID == p.ID && known.Identity == p.Identity && known.Item == key && known.ResolvedAt.IsZero()
+		}
+		if refused && slices.ContainsFunc(st.Panes, stillAtWork) {
+			return nil
+		}
 		st.Panes = append(st.Panes, p)
 		return nil
 	})
@@ -237,7 +251,7 @@ func muteHint(key, label string, item state.NavetteItem) string {
 	for _, other := range item.Actions {
 		if other.Kind == state.ActionMute && other.Label != "" {
 			return fmt.Sprintf(`
-Before diagnosing: if the free text only says this signal is normal or expected for this job (« c'est normal », « faux positif », a reason why), do not diagnose: run ags action %s --label %q --reason '<that reason, one sentence, without single quotes>', which mutes the signal, and nothing else.`, key, other.Label)
+Before diagnosing: if the free text only says the signal %s is normal or expected for this job (« c'est normal », « faux positif », a reason why), do not diagnose: run ags action %s --label %q --reason '<that reason, one sentence, without single quotes>', which mutes that signal, and nothing else. A text about another signal than %[1]s: the item moved on since it was written, mute nothing and say so.`, other.Signal, key, other.Label)
 		}
 	}
 	return ""

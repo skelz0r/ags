@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/skelz0r/ags/internal/state"
@@ -208,7 +210,37 @@ type tmuxPane struct {
 
 const tmuxFormat = "#{pane_id}|#{pane_pid}|#{window_id}|#{window_panes}|#{window_activity}"
 
+func ownSocket(path string) (bool, error) {
+	if !filepath.IsAbs(path) {
+		return false, nil
+	}
+	socket, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	dir, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return false, err
+	}
+	closed := dir.Mode().Perm()&0o022 == 0 || dir.Mode()&fs.ModeSticky != 0
+	return socket.Mode().Type() == fs.ModeSocket && ownedBy(socket, os.Getuid()) &&
+		(ownedBy(dir, os.Getuid()) || ownedBy(dir, 0)) && closed, nil
+}
+
+func ownedBy(info fs.FileInfo, uid int) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == uid
+}
+
 func (m Muxes) tmuxPane(ctx context.Context, p state.DispatchedPane) (tmuxPane, error) {
+	if own, err := ownSocket(p.Socket); err != nil {
+		return tmuxPane{}, err
+	} else if !own {
+		return tmuxPane{}, errNotFound
+	}
 	out, err := m.run(ctx, p, "-S", p.Socket, "list-panes", "-a", "-F", tmuxFormat)
 	if err != nil {
 		if strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "error connecting") {

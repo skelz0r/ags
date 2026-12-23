@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +43,78 @@ func TestTheTabOfASessionThatApprovedFromTheInboxIsClosedByTheDaemonOnceTheItemI
 	}
 	if w.HerdrPaneOpen("w1:p1") || !slices.Equal(w.HerdrCloses(), []string{"tab close w1:t1"}) {
 		t.Fatalf("the tab of the session is closed once its item is, got %v", w.HerdrCloses())
+	}
+}
+
+func TestAClickRunsNothingWhileTheInboxIsOffAndItsItemComesBackWithTheChannel(t *testing.T) {
+	w, d, options := approvalWaiting(t)
+	on, err := os.ReadFile(w.Paths.MachineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		if res := w.CLI("action", "ags:proj:check@approval", "--label", options[0]); res.Exit == 0 || !strings.Contains(res.Stderr, "nothing run") {
+			t.Fatalf("%s: a click on an old item approves nothing, got %+v", when, res)
+		}
+		if !strings.Contains(w.CLI("approve", "proj", "--json").Stdout, `"proj/check"`) {
+			t.Fatalf("%s: the job still waits for its approval", when)
+		}
+	}
+
+	w.Write(w.Paths.MachineConfig(), strings.Replace(string(on), ", navette]", "]", 1))
+	refused("before the daemon sees the channel off")
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
+	refused("once the daemon saw it")
+	w.Write(w.Paths.MachineConfig(), string(on))
+
+	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
+	if again := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval")[1:], "waiting"); !slices.Equal(optionsOf(again), options) {
+		t.Fatalf("the item offers its actions again once the channel is back, got %v", optionsOf(again))
+	}
+	w.MustCLI("action", "ags:proj:check@approval", "--label", options[0])
+}
+
+func TestAClickRefusedByAConfigThatCannotBeReadComesBackOnceItIsRepaired(t *testing.T) {
+	w, d, options := approvalWaiting(t)
+	good, err := os.ReadFile(w.Paths.MachineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(w.Paths.MachineConfig(), "commands: [")
+	if res := w.CLI("action", "ags:proj:check@approval", "--label", options[0]); res.Exit == 0 || !strings.Contains(res.Stderr, "nothing run") {
+		t.Fatalf("a job that cannot be read is not approved, got %+v", res)
+	}
+	w.Write(w.Paths.MachineConfig(), string(good))
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 30), 30*time.Second)
+	if again := onlyPost(t, w.NavettePostsFor("ags:proj:check@approval")[1:], "waiting"); !slices.Equal(optionsOf(again), options) {
+		t.Fatalf("the item offers its actions again, got %v", optionsOf(again))
+	}
+}
+
+func TestADiagnosisKeepsItsTabWhenItsRecheckIsRefusedBecauseTheInboxIsOff(t *testing.T) {
+	w := New(t)
+	w.EnableNavette()
+	w.SharedFile(brokenPrecheck)
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 1, 0), 30*time.Second)
+	onlyPost(t, w.NavettePostsFor("ags:proj:check"), "waiting")
+	w.HerdrPane("w1:p2", "w1:t2", "term_b", "idle")
+	w.DispatchedInHerdr("w1:p2")
+	w.MustCLI("action", "ags:proj:check", "--label", "Diagnostiquer")
+
+	on, err := os.ReadFile(w.Paths.MachineConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(w.Paths.MachineConfig(), strings.Replace(string(on), ", navette]", "]", 1))
+	if res := w.CLI("action", "ags:proj:check", "--label", "Relancer"); res.Exit == 0 || !strings.Contains(res.Stderr, "channel is off") {
+		t.Fatalf("expected the action refused while the channel is off, got %+v", res)
+	}
+	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 1, 30), 30*time.Second)
+	if !w.HerdrPaneOpen("w1:p2") {
+		t.Fatalf("a session still on an open item keeps its tab, got %v", w.HerdrCloses())
 	}
 }
 

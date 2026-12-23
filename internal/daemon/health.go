@@ -62,7 +62,7 @@ func healthCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 		fmt.Fprintf(&b, "\n\n%sdiff\n%s%s", fence, hunks, fence)
 	}
 	if item.Target != "" {
-		b.WriteString("\n\n" + healthHelp(fixable))
+		b.WriteString("\n\n" + healthHelp(fixable, pb.Kind))
 	}
 	fmt.Fprintf(&b, "\n\nDétails : `ags runs --job %s`. Cet item se ferme tout seul quand le signal disparaît.", j.Name)
 	item.Description = b.String()
@@ -207,18 +207,20 @@ func healthActions(p *config.Project, j *config.Job, pb problem.Problem, fixed s
 		fix.Precheck = fixed
 		actions = append(actions, fix)
 	}
-	actions = append(actions, action(repairOption, state.ActionDiagnose), action(muteOption, state.ActionMute),
-		action(snoozeOption, state.ActionSnooze), action("", state.ActionDiagnose))
+	actions = append(actions, action(repairOption, state.ActionDiagnose), action(signalOption(muteOption, pb.Kind), state.ActionMute),
+		action(signalOption(snoozeOption, pb.Kind), state.ActionSnooze), action("", state.ActionDiagnose))
 	return dispatchActions(p, actions)
 }
 
-func healthHelp(fixable bool) string {
+func signalOption(label, signal string) string { return label + " (" + signal + ")" }
+
+func healthHelp(fixable bool, signal string) string {
 	help := "Depuis l'inbox : "
 	if fixable {
 		help += fmt.Sprintf("« %s » applique ce correctif au precheck et approuve la nouvelle version, refusé si le job a changé depuis ; ", approveOptionPrefix)
 	}
 	return help + fmt.Sprintf("« %s », avec un texte libre si tu veux, lance une session qui cherche la cause et corrige le job, un changement repassant par ton approbation ; « %s » coupe ce signal pour ce job et ferme l'item (`ags unmute` le rétablit) ; pour en donner la raison, écris-la plutôt en texte libre (« normal : … ») ; « %s » ferme l'item et le ramène dans une semaine si le signal est toujours là.",
-		repairOption, muteOption, snoozeOption)
+		repairOption, signalOption(muteOption, signal), signalOption(snoozeOption, signal))
 }
 
 func machineHealthCondition(st *state.State) (navetteCondition, bool) {
