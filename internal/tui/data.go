@@ -99,6 +99,7 @@ type pendingApproval struct {
 	Job         string `json:"job"`
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
+	Note        string `json:"note"`
 	Fingerprint string `json:"fingerprint"`
 	LocalText   string `json:"local_text"`
 }

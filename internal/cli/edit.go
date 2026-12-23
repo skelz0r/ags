@@ -191,6 +191,7 @@ type approvalView struct {
 	Job         string `json:"job"`
 	First       bool   `json:"first"`
 	Diff        string `json:"diff"`
+	Note        string `json:"note,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 	LocalText   string `json:"local_text,omitempty"`
 }
@@ -230,19 +231,17 @@ func (a *App) approve(args []string) (result, error) {
 			continue
 		}
 		pending = append(pending, j)
-		previous, seen := st.Approvals[j.Key()]
-		v := approvalView{Job: j.Key(), First: !seen, Fingerprint: j.Fingerprint, LocalText: diff.Visible(j.LocalText())}
-		if seen {
-			v.Diff = diff.ApprovalLines(previous.Text, j.ApprovalText)
-		} else {
-			v.Diff = diff.ApprovalLines("", j.ApprovalText)
-		}
+		review := st.Review(j)
+		v := approvalView{Job: j.Key(), First: review.First, Diff: diff.ApprovalLines(review.Before, review.After), Note: review.Note, Fingerprint: review.Fingerprint, LocalText: diff.Visible(j.LocalText())}
 		views = append(views, v)
 		head := "--- " + j.Key()
 		if v.First {
 			head += " (never approved)"
 		}
 		b.WriteString(bold(head) + "\n")
+		if v.Note != "" {
+			b.WriteString(a.wrap(v.Note + "\n"))
+		}
 		for _, l := range diff.Style(a.wrap(v.Diff), added, removed) {
 			b.WriteString(l + "\n")
 		}
@@ -260,7 +259,7 @@ func (a *App) approve(args []string) (result, error) {
 		b.WriteString(a.wrap(note) + "\n")
 	}
 	if len(pending) == 0 {
-		return result{data: shown(), text: "nothing to approve"}, nil
+		return result{data: shown(), text: b.String() + "nothing to approve"}, nil
 	}
 	if *reviewed == "" && a.dispatched() {
 		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: shown()}
@@ -376,7 +375,7 @@ func (a *App) newJob(args []string) (result, error) {
 	}
 	job := p.Job(t.jobName)
 	text := fmt.Sprintf("added %s to %s", job.Key(), file)
-	if job.NeedsApproval() && !a.dispatched() {
+	if !a.dispatched() {
 		store, err := a.store()
 		if err != nil {
 			return result{}, err

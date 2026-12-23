@@ -89,7 +89,8 @@ func (a *App) add(args []string) (result, error) {
 			return err
 		}
 		if err := store.Update(func(st *state.State) error {
-			forgetApprovals(st, ofProject(*name))
+			st.ForgetApprovals(ofProject(*name))
+			st.MarkShared(p)
 			return nil
 		}); err != nil {
 			return err
@@ -105,22 +106,26 @@ func (a *App) add(args []string) (result, error) {
 	for _, w := range p.Warnings {
 		fmt.Fprintf(&text, "warning: %s\n", w)
 	}
+	st, err := store.Read()
+	if err != nil {
+		return result{}, err
+	}
 	var pending []*config.Job
 	for _, j := range p.Jobs {
-		if j.NeedsApproval() {
+		if !st.Approved(j) {
 			pending = append(pending, j)
 		}
 	}
 	approved := []string{}
-	if len(pending) > 0 && !*approve && !a.json && a.IsTTY && !a.dispatched() {
+	if len(pending) > 0 && !*approve && a.interactive() {
 		var summary strings.Builder
 		for _, j := range pending {
-			text := a.wrap(diff.Visible(j.ApprovalText + j.LocalText()))
+			text := a.wrap(diff.Visible(st.Review(j).After + j.LocalText()))
 			fmt.Fprintf(a.Stdout, "--- %s\n%s\n", j.Key(), text)
 			summary.WriteString(reviewSummary(j, text))
 		}
 		fmt.Fprint(a.Stdout, summary.String())
-		*approve = a.confirm(fmt.Sprintf("Approve these %d shared job(s)?", len(pending)))
+		*approve = a.confirm(fmt.Sprintf("Approve these %d job(s)?", len(pending)))
 	}
 	if *approve {
 		if err := approveJobs(store, pending, a.Now()); err != nil {
@@ -130,13 +135,13 @@ func (a *App) add(args []string) (result, error) {
 			approved = append(approved, j.Key())
 		}
 		if len(pending) > 0 {
-			fmt.Fprintf(&text, "approved %d shared job(s)\n", len(pending))
+			fmt.Fprintf(&text, "approved %d job(s)\n", len(pending))
 		}
 	} else if len(pending) > 0 {
-		fmt.Fprintf(&text, "%d shared job(s) wait for approval: ags approve %s\n", len(pending), *name)
+		fmt.Fprintf(&text, "%d job(s) wait for approval: ags approve %s\n", len(pending), *name)
 	}
-	st, _ := store.Read()
-	view := projectView{Name: *name, Path: dir, Warnings: p.Warnings, Jobs: []JobView{}}
+	st, _ = store.Read()
+	view := projectView{Name: *name, Path: dir, Warnings: p.Warnings, Jobs: []JobView{}, LocalPreprompt: diff.Visible(p.LocalPreprompt)}
 	for _, j := range p.Jobs {
 		view.Jobs = append(view.Jobs, jobView(j, st, a.Now(), 1, a.Getenv("HOME")))
 	}
@@ -156,7 +161,7 @@ func unregistered(reg *config.Registry, name, dir string) error {
 func approveJobs(store *state.Store, jobs []*config.Job, now time.Time) error {
 	return store.Update(func(st *state.State) error {
 		for _, j := range jobs {
-			st.Approvals[j.Key()] = state.Approval{Fingerprint: j.Fingerprint, Text: j.ApprovalText, ApprovedAt: now}
+			st.Approve(j, now)
 		}
 		return nil
 	})
@@ -224,14 +229,6 @@ func ofProject(name string) func(key string) bool {
 	return func(key string) bool { return strings.HasPrefix(key, name+"/") }
 }
 
-func forgetApprovals(st *state.State, matches func(key string) bool) {
-	for key := range st.Approvals {
-		if matches(key) {
-			st.ForgetApproval(key)
-		}
-	}
-}
-
 func (a *App) forgetJobs(matches func(key string) bool) error {
 	store, err := a.store()
 	if err != nil {
@@ -243,7 +240,7 @@ func (a *App) forgetJobs(matches func(key string) bool) error {
 				st.ForgetCursor(key)
 			}
 		}
-		forgetApprovals(st, matches)
+		st.ForgetApprovals(matches)
 		return nil
 	})
 }

@@ -54,6 +54,7 @@ type loadedProject struct {
 	err       string
 	machine   *config.Machine
 	deferred  bool
+	unmarked  bool
 }
 
 type service struct {
@@ -197,6 +198,7 @@ type decision struct {
 	notify  []note
 
 	unapproved bool
+	cause      string
 }
 
 type note struct{ event, title, message string }
@@ -214,6 +216,7 @@ func (d *Daemon) Tick(now time.Time) error {
 		}
 		st.Daemon.LastTick = now
 		d.recordConfigErrors(st, now, &reloadNotes)
+		d.recordOrigins(st)
 		if !last.IsZero() && now.Sub(last) > OnTime {
 			d.holdUntil = now.Add(WakeDelay)
 			d.logf("wake after %s, firing waits until %s", now.Sub(last).Round(time.Second), d.holdUntil.Format(time.RFC3339))
@@ -233,6 +236,9 @@ func (d *Daemon) Tick(now time.Time) error {
 		d.release(decisions, err)
 		d.reportHalt(err, now)
 		return err
+	}
+	for _, lp := range d.projects {
+		lp.unmarked = false
 	}
 	d.endHalt(now)
 	notes := reloadNotes
@@ -274,7 +280,7 @@ func (d *Daemon) deliver(notes []note) {
 
 func approvalNotes(decisions []*decision) []note {
 	var projects []string
-	jobs := map[string][]string{}
+	jobs, causes := map[string][]string{}, map[string]string{}
 	for _, dec := range decisions {
 		if !dec.unapproved {
 			continue
@@ -283,6 +289,7 @@ func approvalNotes(decisions []*decision) []note {
 			projects = append(projects, name)
 		}
 		jobs[dec.project.Name] = append(jobs[dec.project.Name], dec.job.Name)
+		causes[dec.project.Name] = cmp.Or(dec.cause, "its prompt, precheck, command or approved files changed")
 	}
 	var notes []note
 	for _, project := range projects {
@@ -290,7 +297,7 @@ func approvalNotes(decisions []*decision) []note {
 		if len(names) == 1 {
 			key := project + "/" + names[0]
 			notes = append(notes, note{"unapproved", "ags: " + key + " needs approval",
-				"its prompt, precheck, command or approved files changed: run ags approve " + key})
+				causes[project] + ": run ags approve " + key})
 			continue
 		}
 		listed := strings.Join(names[:min(len(names), notedJobs)], ", ")
@@ -437,9 +444,10 @@ func (d *Daemon) decideJob(st *state.State, p *config.Project, j *config.Job, no
 	if !st.Approved(j) {
 		r := record(state.StatusSkipped, state.ReasonUnapproved, due.Latest)
 		r.Trigger = trigger
-		if st.Notified["unapproved:"+key] != j.Fingerprint {
-			st.Notified["unapproved:"+key] = j.Fingerprint
-			dec.unapproved = true
+		review := st.Review(j)
+		if st.Notified["unapproved:"+key] != review.Fingerprint {
+			st.Notified["unapproved:"+key] = review.Fingerprint
+			dec.unapproved, dec.cause = true, review.Note
 		}
 		return dec
 	}

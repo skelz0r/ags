@@ -48,7 +48,9 @@ Read before concluding; every command accepts `--json`.
    - `missed` with `missed_count`: the machine was asleep or off past
      `catch_up` (12h by default);
    - `skipped (unapproved)`: the shared prompt, precheck, command or a declared file
-     changed, `ags approve <project>/<job>` shows the diff. `changed
+     changed, or a local job uses a project preprompt not approved yet,
+     or a job left `.ags.yml` and only its override remains:
+     `ags approve <project>/<job>` shows the diff. `changed
      during the precheck` in its reason (or in the `warnings` of
      another outcome): a new version may already have run once.
      The diff shows the checkout as it is now, not always what ran:

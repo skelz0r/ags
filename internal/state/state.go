@@ -18,6 +18,7 @@ type Approval struct {
 	Fingerprint string    `json:"fingerprint"`
 	Text        string    `json:"text"`
 	ApprovedAt  time.Time `json:"approved_at"`
+	Origin      string    `json:"origin,omitempty"`
 }
 
 type Daemon struct {
@@ -129,6 +130,7 @@ type State struct {
 	AbsentSince     map[string]time.Time      `json:"absent_since,omitempty"`
 	LastSuccess     map[string]time.Time      `json:"last_success"`
 	Approvals       map[string]Approval       `json:"approvals"`
+	SharedJobs      map[string]bool           `json:"shared_jobs,omitempty"`
 	Notified        map[string]string         `json:"notified"`
 	ConfigErrors    map[string]ConfigError    `json:"config_errors"`
 	Navette         map[string]NavetteItem    `json:"navette,omitempty"`
@@ -158,6 +160,9 @@ func (s *State) init() {
 	if s.Approvals == nil {
 		s.Approvals = map[string]Approval{}
 	}
+	if s.SharedJobs == nil {
+		s.SharedJobs = map[string]bool{}
+	}
 	if s.Notified == nil {
 		s.Notified = map[string]string{}
 	}
@@ -186,18 +191,6 @@ func (s *State) ForgetCursor(key string) {
 	delete(s.CursorSchedules, key)
 	delete(s.AbsentSince, key)
 	delete(s.Unavailable, key)
-}
-
-func (s *State) ForgetApproval(key string) {
-	delete(s.Approvals, key)
-	delete(s.Notified, "unapproved:"+key)
-}
-
-func (s *State) Approved(j *config.Job) bool {
-	if !j.NeedsApproval() {
-		return true
-	}
-	return s.Approvals[j.Key()].Fingerprint == j.Fingerprint
 }
 
 type Store struct {

@@ -297,6 +297,10 @@ func (m *model) run(message string, args ...string) tea.Cmd {
 	}
 }
 
+func (m *model) scrollable() bool {
+	return m.screen == screenDetail || m.screen == screenApprove
+}
+
 func (m *model) updateKey(key string) tea.Cmd {
 	switch key {
 	case "q":
@@ -309,7 +313,7 @@ func (m *model) updateKey(key string) tea.Cmd {
 		m.back()
 		return nil
 	case "up", "k":
-		if m.screen == screenDetail || m.screen == screenApprove {
+		if m.scrollable() {
 			m.scroll = max(0, m.scroll-1)
 		} else {
 			m.cursor[m.screen]--
@@ -317,7 +321,7 @@ func (m *model) updateKey(key string) tea.Cmd {
 		}
 		return nil
 	case "down", "j":
-		if m.screen == screenDetail || m.screen == screenApprove {
+		if m.scrollable() {
 			m.scroll++
 		} else {
 			m.cursor[m.screen]++
@@ -468,7 +472,7 @@ func (m *model) review(target string) tea.Cmd {
 		return nil
 	}
 	if len(pending) == 0 {
-		m.info("nothing to approve")
+		m.info("nothing to approve%s", map[bool]string{true: ", .ags.local.yml adds a preprompt: ags approve shows it"}[preprompt != ""])
 		return nil
 	}
 	m.approve, m.preprompt, m.target, m.reviewed = pending, preprompt, target, false
@@ -560,6 +564,11 @@ func (m *model) approvalLines() (lines []string, heads []int) {
 		heads = append(heads, len(lines))
 		for _, l := range strings.Split(strings.TrimRight(diff.Wrap(head, m.width), "\n"), "\n") {
 			lines = append(lines, titleStyle.Render(l))
+		}
+		if p.Note != "" {
+			for _, l := range strings.Split(strings.TrimRight(diff.Wrap(p.Note, m.width), "\n"), "\n") {
+				lines = append(lines, warnStyle.Render(l))
+			}
 		}
 		lines = append(lines, diff.Style(diff.Wrap(p.Diff, m.width), render(okStyle), render(errorStyle))...)
 		if p.LocalText != "" {

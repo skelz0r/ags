@@ -69,7 +69,7 @@ preprompt) and an unversioned `.ags.local.yml`.
 | `<project>/.ags.local.yml` | personal overrides and jobs | no, gitignored |
 | `~/.config/ags/config.yml` | commands, default command, preprompt, notifications | in the dotfiles if wanted |
 | `~/.config/ags/projects.yml` | registry of projects (written by the CLI and TUI) | no |
-| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
+| `~/.local/state/ags/` | `state.json` (cursors, approved jobs, the jobs seen in a project file (`shared_jobs`), last successes, outage starts, hand-offs per job and day, muted, snoozed and fixed health signals (`holds`), the panes of dispatched sessions to close (`panes`), the inbox items navette refuses (`navette_refused`), the daemon's executable, build and environment), `runs/`, `jobs/` (one directory per job, for its precheck and command, with `ags-seen.json` and `ags-snoozed.json` of `ags seen` and `ags snooze`), `history.jsonl`, `daemon.log`, `daemon.lock`, `halted` (the daemon said it cannot use `state.json`) | no |
 | `~/Library/LaunchAgents/dev.ags.plist` | macOS: the launchd agent, written by `ags install` | no |
 | `~/.config/systemd/user/ags.service` | Linux: the systemd user unit, written by `ags install` | no |
 
@@ -339,7 +339,8 @@ project file and merged into it:
   `precheck_timeout`, `outage_tolerance`, `catch_up`,
   `max_handoffs_per_day`, `prompt`);
 - a job that does not exist there is a personal job and needs a full
-  definition.
+  definition. One that did exist there and left it waits for an approval
+  first (see [Approval](#approval-of-shared-jobs)).
 
 Its `prompt_file` and `preprompt_file` may name any file of the machine:
 you write it.
@@ -513,7 +514,18 @@ machine without you seeing it.
 - A shared job written by `ags new` is approved at once: you wrote it.
 - Local jobs and the local file need no approval: you wrote them. Hence
   a local file tracked by git is refused (see
-  [Local config](#local-config-agslocalyml)).
+  [Local config](#local-config-agslocalyml)). Two cases do:
+  - the project preprompt goes into the prompt of local jobs too, and a
+    pull can change it: a local job waits until you approved the current
+    one for it. Only the preprompt is shown and covered, your own changes
+    to the job never ask for anything;
+  - a job that leaves the project file while `.ags.local.yml` overrides
+    enough of it to stand alone would lose its shared precheck and
+    command: it waits for one approval, which shows what would run, then
+    is a local job like any other. ags remembers the jobs it saw in the
+    project file (`shared_jobs`): those the daemon or `ags add` loaded
+    from a valid config, so a job added and removed while the config was
+    invalid is not remembered.
 
 ## TUI
 
@@ -1568,6 +1580,8 @@ What the tool guarantees, and nothing more:
   not the other scripts these call. A declared file is compared before
   the run, and stays the approved one during it only when called from
   `AGS_APPROVED_DIR`;
+- a local job runs with a project preprompt only in a version you
+  approved;
 - `ags` refuses to add or trigger work from inside a run (`AGS_RUN_ID`
   set): that prevents accidents, not an agent determined to edit the
   YAML or the state;
@@ -1595,7 +1609,9 @@ counts, a run id, the short reason (an exit code, a timeout) and, for
 a config error, its first line (file, line and what is wrong, which
 may quote a key of the file). An `unapproved` item adds the diff of
 the job's prompt, precheck, command, project preprompt and the content
-of its `approve_files`, before you approve them; a `failed` item the last lines
+of its `approve_files`, before you approve them. For a local job it holds
+the project preprompt only, never what the local file says: a job that
+left the project file is approved on the Mac. A `failed` item the last lines
 of the command's stderr (`stderr_tail`); a `precheck_error` item the
 precheck's first line and the end of its output (`precheck_tail`),
 which may hold whatever the precheck printed, a secret included. Never

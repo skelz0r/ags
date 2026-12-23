@@ -118,3 +118,84 @@ func TestALocalPrepromptIsShownWhereJobsAreReviewed(t *testing.T) {
 		}
 	}
 }
+
+const mineEveryMinute = `jobs:
+  mine:
+    schedule: "* * * * *"
+    prompt: Mine.
+`
+
+func withPreprompt(text string) string {
+	return "version: 1\ntimezone: Europe/Paris\npreprompt: " + text + "\n"
+}
+
+func lastStatus(w *World, job string) string {
+	statuses := Statuses(w.Runs("--job", job))
+	if len(statuses) == 0 {
+		return "none"
+	}
+	return statuses[len(statuses)-1]
+}
+
+func TestALocalJobWaitsForTheApprovalOfTheSharedPreprompt(t *testing.T) {
+	w := New(t)
+	w.SharedFile(withPreprompt("Be brief."))
+	w.LocalFile(mineEveryMinute)
+	w.Register()
+	d := w.Daemon()
+	w.TickEvery(d, At(19, 9, 59, 30), At(19, 10, 0, 0), 30*time.Second)
+	if got := lastStatus(w, "mine"); got != "succeeded" {
+		t.Fatalf("expected the job to run with the approved preprompt, got %s", got)
+	}
+
+	w.SharedFile(withPreprompt("Be verbose."))
+	w.TickEvery(d, At(19, 10, 0, 30), At(19, 10, 1, 0), 30*time.Second)
+	if got := lastStatus(w, "mine"); got != "skipped (unapproved)" {
+		t.Fatalf("expected the job to wait once the preprompt changed, got %s", got)
+	}
+
+	w.LocalFile(strings.Replace(mineEveryMinute, "Mine.", "Mine, reworded.", 1))
+	res := w.MustCLI("approve", "proj", "--yes")
+	if !strings.Contains(res.Stdout, "+   Be verbose.") || !strings.Contains(res.Stdout, "-   Be brief.") || strings.Contains(res.Stdout, "Mine") {
+		t.Fatalf("expected the diff of the preprompt alone, got %s", res.Stdout)
+	}
+	w.LocalFile(mineEveryMinute)
+	w.TickEvery(d, At(19, 10, 1, 30), At(19, 10, 2, 0), 30*time.Second)
+	if got := lastStatus(w, "mine"); got != "succeeded" {
+		t.Fatalf("expected my own edits to need no approval, got %s", got)
+	}
+}
+
+func TestAnOverrideLeftByItsSharedJobWaitsForOneApproval(t *testing.T) {
+	for name, register := range map[string][]string{"approved before": {"--approve"}, "never approved": nil} {
+		t.Run(name, func(t *testing.T) {
+			w := New(t)
+			w.EnableNavette()
+			w.SharedFile(checkJob("* * * * *", "Check.", "exit 1"))
+			w.LocalFile("jobs:\n  check:\n    schedule: \"* * * * *\"\n    prompt: My own words.\n")
+			w.MustCLI(append([]string{"add", w.ProjectDir, "--name", "proj"}, register...)...)
+			d := w.Daemon()
+			w.Tick(d, At(19, 9, 59, 30))
+
+			w.SharedFile("version: 1\ntimezone: Europe/Paris\n")
+			w.TickEvery(d, At(19, 10, 0, 0), At(19, 10, 0, 30), 30*time.Second)
+			if got := lastStatus(w, "check"); got != "skipped (unapproved)" {
+				t.Fatalf("expected the override to wait instead of running without its precheck, got %s", got)
+			}
+			for _, post := range w.NavettePostsFor("ags:proj:check@approval") {
+				if strings.Contains(strings.Join(post.Args, " "), "My own words") {
+					t.Fatalf("the local file must not be sent to the inbox, got %v", post.Args)
+				}
+			}
+
+			if res := w.MustCLI("approve", "proj/check", "--yes"); !strings.Contains(res.Stdout, "+   My own words.") {
+				t.Fatalf("expected what would run shown, got %s", res.Stdout)
+			}
+			w.LocalFile("jobs:\n  check:\n    schedule: \"* * * * *\"\n    prompt: Reworded since.\n")
+			w.TickEvery(d, At(19, 10, 1, 0), At(19, 10, 1, 0), 30*time.Second)
+			if got := lastStatus(w, "check"); got != "succeeded" {
+				t.Fatalf("expected a local job from then on, got %s", got)
+			}
+		})
+	}
+}

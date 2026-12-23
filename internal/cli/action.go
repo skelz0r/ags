@@ -67,7 +67,11 @@ func (a *App) action(args []string) (result, error) {
 		repostAfter(store, key, time.Time{})
 		return result{}, failure(CodeStale, "%s cannot be loaded, nothing run: %v", act.Job, err)
 	}
-	if t.job.Fingerprint != act.Fingerprint {
+	current := t.job.Fingerprint
+	if act.Kind == state.ActionApprove && !st.Approved(t.job) {
+		current = st.Review(t.job).Fingerprint
+	}
+	if current != act.Fingerprint {
 		a.recordPane(store, key, act, true)
 		return result{}, failure(CodeStale, "%s changed since the item offered this action: nothing run, the daemon posts the item again", act.Job)
 	}
@@ -179,7 +183,7 @@ func (a *App) recordPane(store *state.Store, key string, act state.NavetteAction
 
 func (a *App) applyFix(store *state.Store, t *target, act state.NavetteAction, leave string) (string, bool, error) {
 	j := t.job
-	if !j.NeedsApproval() || slices.Contains(j.LocalOverrides, "precheck") {
+	if !j.Shared() || slices.Contains(j.LocalOverrides, "precheck") {
 		return "", false, failure(CodeStale, "the precheck of %s no longer comes from %s: nothing run", act.Job, t.project.SharedFile)
 	}
 	st, err := store.Read()

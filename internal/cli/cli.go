@@ -333,6 +333,10 @@ func (a *App) loadMachine() (*config.Machine, config.Issues) {
 	return m, issues
 }
 
+func (a *App) interactive() bool {
+	return a.IsTTY && !a.json && !a.dispatched()
+}
+
 func (a *App) registry() (*config.Registry, error) {
 	return config.LoadRegistry(a.paths.Registry())
 }

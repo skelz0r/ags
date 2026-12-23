@@ -130,7 +130,11 @@ func (a *App) collectAttention() (Attention, error) {
 			if _, seen := st.Approvals[j.Key()]; !seen {
 				summary = "never approved"
 			}
-			at.Items = append(at.Items, AttentionItem{Kind: AttentionUnapproved, Key: j.Key(), Project: j.Project, Job: j.Name, Summary: summary, Fingerprint: j.Fingerprint, File: paths.Abbreviate(j.File, home), Line: j.Line})
+			review := st.Review(j)
+			if review.Note != "" {
+				summary = review.Note
+			}
+			at.Items = append(at.Items, AttentionItem{Kind: AttentionUnapproved, Key: j.Key(), Project: j.Project, Job: j.Name, Summary: summary, Fingerprint: review.Fingerprint, File: paths.Abbreviate(j.File, home), Line: j.Line})
 		}
 	}
 

@@ -89,7 +89,23 @@ type Job struct {
 
 func (j *Job) Key() string { return j.Project + "/" + j.Name }
 
-func (j *Job) NeedsApproval() bool { return j.Origin == OriginShared }
+func (j *Job) Shared() bool { return j.Origin == OriginShared }
+
+func (j *Job) SharedPreprompt() string {
+	if strings.TrimSpace(j.approval.preprompt) == "" {
+		return ""
+	}
+	return "project preprompt:\n" + indentBlock(j.approval.preprompt)
+}
+
+func (j *Job) SharedPrepromptFingerprint() string {
+	return fingerprint(j.SharedPreprompt())
+}
+
+func fingerprint(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
 
 type Project struct {
 	Name           string
@@ -625,8 +641,7 @@ func (l Loader) resolveJob(p *Project, shared, local *rawJob, file string) (*Job
 	approval.files = contents
 	job.approval = approval
 	job.ApprovalText = approval.String()
-	sum := sha256.Sum256([]byte(job.ApprovalText))
-	job.Fingerprint = hex.EncodeToString(sum[:])
+	job.Fingerprint = fingerprint(job.ApprovalText)
 	return job, nil
 }
 

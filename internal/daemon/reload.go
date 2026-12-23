@@ -82,6 +82,7 @@ func (d *Daemon) reload() {
 		} else {
 			lp.err = ""
 			lp.project = p
+			lp.unmarked = true
 			lp.sources = p.Sources
 		}
 		lp.signature, lp.machine = sig, d.machine
@@ -127,6 +128,14 @@ func (lp *loadedProject) withMissingCommands(message string, m *config.Machine) 
 		}
 	}
 	return missing.String() + message
+}
+
+func (d *Daemon) recordOrigins(st *state.State) {
+	for _, lp := range d.projects {
+		if lp.unmarked {
+			st.MarkShared(lp.project)
+		}
+	}
 }
 
 func (d *Daemon) recordConfigErrors(st *state.State, now time.Time, notes *[]note) {
