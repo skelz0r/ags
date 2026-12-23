@@ -331,7 +331,9 @@ what a project commits there, say so with
 command that names no source: a config written by an older
 `ags install` has one, and ags never edits your config. It cannot see
 inside a hand-off script or a `sh -c` line: the agent it starts loads
-what it loads.
+what it loads. Nor does the flag reach the sessions opened from the
+navette inbox: they start in the project with its agent configuration,
+see [Security](docs/spec.md#security).
 
 A run is over when the command exits. `claude -p` does the whole job;
 a hand-off script returns in seconds, and what the agent does next is

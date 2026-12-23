@@ -1389,7 +1389,14 @@ What the tool guarantees, and nothing more:
   authenticate the click: a compromised navette server can send any
   label the daemon currently offers, such as the approval of the
   latest version, which you may not have read. It cannot make ags run
-  a command of its choosing.
+  a command of its choosing. The guarantee is about what ags runs: the
+  session a click starts opens in the project and loads the project's
+  agent configuration first, as if you had opened an agent there
+  yourself, whichever option was clicked. That is accepted: the session
+  needs the project to iterate or diagnose. navette starts it, so its
+  `dispatch_agent_args` is where to restrict it, for every session it
+  dispatches (`--setting-sources user` for `claude`). To act without
+  such a session, use the CLI: `ags approve`, `ags run`, `ags resume`.
 
 What leaves the Mac: only the `navette` channel, to your navette
 server. An item holds the project and job names, the status, dates,
