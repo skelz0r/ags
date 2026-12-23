@@ -602,8 +602,11 @@ accept `--json` and then print `{"ok": bool, "data": ..., "error":
 {"code", "message"}}`. Exit codes: 0 ok, 1 error, 2 invalid config or
 usage.
 
-- `ags add <path> [--name slug] [--approve] [--accept-local]`,
-  `ags remove <project>`, `ags projects`. `ags remove` names the runs in progress (`running`,
+- `ags add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]`,
+  `ags remove <project>`, `ags projects`. The refusal of a local file
+  returns its text (`local_file`) and a `local_fingerprint`: given back
+  with `--local-fingerprint`, another text is refused. `ags remove`
+  names the runs in progress (`running`,
   their ids): a command already started goes on to its end, a scheduled
   run that has not started its command never will, unless the project is
   registered again before that. Both commands change

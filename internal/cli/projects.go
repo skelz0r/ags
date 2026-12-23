@@ -47,6 +47,7 @@ func (a *App) add(args []string) (result, error) {
 	name := f.String("name", "", "")
 	approve := f.Bool("approve", false, "")
 	acceptLocal := f.Bool("accept-local", false, "")
+	reviewed := f.String("local-fingerprint", "", "")
 	if err := f.parse(args, 1, 1); err != nil {
 		return result{}, err
 	}
@@ -85,9 +86,15 @@ func (a *App) add(args []string) (result, error) {
 		return result{}, invalid(map[string]any{"errors": all}, all)
 	}
 	localFile := diff.Visible(p.LocalReview)
+	refuse := func(message string) (result, error) {
+		return result{}, &Error{Code: CodeLocalFile, Message: message, exit: ExitInvalid, data: map[string]any{"local_file": localFile, "local_fingerprint": p.LocalReviewFingerprint()}}
+	}
+	if *reviewed != "" && *reviewed != p.LocalReviewFingerprint() {
+		return refuse(fmt.Sprintf("the %s of %s changed since it was reviewed: review it again", config.LocalFileName, dir))
+	}
 	if localFile != "" && !*acceptLocal {
 		if !a.interactive() {
-			return result{}, &Error{Code: CodeLocalFile, Message: fmt.Sprintf("%s has a %s, which runs without approval: read it, then pass --accept-local", dir, config.LocalFileName), exit: ExitInvalid, data: map[string]any{"local_file": localFile}}
+			return refuse(fmt.Sprintf("%s has a %s, which runs without approval: read it, then pass --accept-local", dir, config.LocalFileName))
 		}
 		fmt.Fprintf(a.Stdout, "--- %s (runs without approval)\n%s\n", config.LocalFileName, a.wrap(localFile))
 		if !a.confirm(fmt.Sprintf("Register %s with this local file?", *name)) {

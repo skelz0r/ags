@@ -68,6 +68,7 @@ type model struct {
 	preprompt string
 	localFile string
 	adding    string
+	localSum  string
 	target    string
 	cursor    map[screen]int
 	scroll    int
@@ -373,7 +374,7 @@ func (m *model) updateKey(key string) tea.Cmd {
 				return nil
 			}
 			m.back()
-			return m.run("added "+m.adding, "add", m.adding, "--accept-local")
+			return m.run("added "+m.adding, "add", m.adding, "--accept-local", "--local-fingerprint", m.localSum)
 		}
 	case screenApprove:
 		if key == "y" {
@@ -484,10 +485,10 @@ func (m *model) jobsKey(key string) tea.Cmd {
 }
 
 func (m *model) add(path string) tea.Cmd {
-	localFile, err := m.c.add(path)
+	localFile, fingerprint, err := m.c.add(path)
 	switch {
 	case err != nil && localFile != "":
-		m.localFile, m.adding, m.reviewed = localFile, path, false
+		m.localFile, m.localSum, m.adding, m.reviewed = localFile, fingerprint, path, false
 		m.push(screenLocalFile)
 	case err != nil:
 		m.fail(err)

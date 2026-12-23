@@ -119,3 +119,20 @@ func TestAProjectDirectoryReachedThroughMyOwnLinkKeepsItsLocalFile(t *testing.T)
 	symlink(t, moved, w.ProjectDir)
 	w.MustCLI("run", "proj/mine")
 }
+
+func TestALocalFileChangedSinceItWasShownIsNotAccepted(t *testing.T) {
+	w := New(t)
+	w.SharedFile(dormant)
+	w.LocalFile(mineEveryMinute)
+	var shown struct {
+		LocalFingerprint string `json:"local_fingerprint"`
+	}
+	w.CLI("add", w.ProjectDir, "--name", "proj", "--json").Decode(t, &shown)
+	accept := []string{"add", w.ProjectDir, "--name", "proj", "--accept-local", "--local-fingerprint", shown.LocalFingerprint}
+	w.LocalFile(strings.Replace(mineEveryMinute, "Mine.", "Something else.", 1))
+	if res := w.CLI(accept...); res.Exit == 0 {
+		t.Fatal("expected the changed file refused")
+	}
+	w.LocalFile(mineEveryMinute)
+	w.MustCLI(accept...)
+}

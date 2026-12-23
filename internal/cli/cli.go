@@ -102,7 +102,7 @@ var commands map[string]command
 
 func init() {
 	commands = map[string]command{
-		"add":        {run: (*App).add, editing: true, summary: "add <path> [--name slug] [--approve] [--accept-local]"},
+		"add":        {run: (*App).add, editing: true, summary: "add <path> [--name slug] [--approve] [--accept-local [--local-fingerprint f]]"},
 		"remove":     {run: (*App).remove, editing: true, summary: "remove <project>"},
 		"projects":   {run: (*App).projects, summary: "projects"},
 		"validate":   {run: (*App).validate, summary: "validate [path]"},
