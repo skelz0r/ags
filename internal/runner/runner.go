@@ -512,7 +512,7 @@ func describeExit(code *int) string {
 }
 
 func firstLines(s string) string {
-	lines := strings.Split(strings.ToValidUTF8(s, ""), "\n")
+	lines := strings.Split(strings.ToValidUTF8(s, "\uFFFD"), "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(strings.Map(printable, line), " ")
 	}
@@ -520,7 +520,7 @@ func firstLines(s string) string {
 }
 
 func firstLine(s string) string {
-	for _, line := range strings.Split(strings.ToValidUTF8(s, ""), "\n") {
+	for _, line := range strings.Split(strings.ToValidUTF8(s, "\uFFFD"), "\n") {
 		if line = strings.TrimSpace(strings.Map(printable, line)); line != "" {
 			return cut(line, 200)
 		}
