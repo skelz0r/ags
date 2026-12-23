@@ -459,6 +459,7 @@ func TestShellCompletionOffersCommandsFlagsAndKnownTargets(t *testing.T) {
 		{"jobs after an inline boolean", []string{"run", "--dry-run=false", ""}, []string{"proj/a"}},
 		{"files for a path", []string{"validate", ""}, []string{":files"}},
 		{"shells", []string{"completion", ""}, []string{"zsh"}},
+		{"nothing past an argument that looks like a flag", []string{"completion", "--", "--json", ""}, nil},
 		{"nothing past the last argument", []string{"run", "proj/a", ""}, nil},
 		{"nothing for a free value", []string{"next", "-n", ""}, nil},
 	}
@@ -493,5 +494,17 @@ func TestShellCompletionWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(w.Paths.StateDir); !os.IsNotExist(err) {
 		t.Fatalf("completing created the state directory: %v", err)
+	}
+}
+
+func TestEverythingAfterADoubleDashIsAKeyEvenWhenItLooksLikeAFlag(t *testing.T) {
+	w := New(t)
+	w.Env["AGS_JOB_STATE_DIR"], w.Env["AGS_STAGED_STATE_DIR"] = t.TempDir(), t.TempDir()
+	out := w.MustCLI("seen", "--ttl", "30d", "--", "ISSUE-1", "--ttl=1s", "--json", "--", "-x").Stdout
+	if out != "ISSUE-1\n--ttl=1s\n--json\n--\n-x\n" {
+		t.Fatalf("expected every key printed as given, got %q", out)
+	}
+	if out := w.MustCLI("seen", "ISSUE-2", "--ttl", "30d", "ISSUE-3").Stdout; out != "ISSUE-2\nISSUE-3\n" {
+		t.Fatalf("expected flags still read between the keys without a double dash, got %q", out)
 	}
 }

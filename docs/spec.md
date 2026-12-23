@@ -590,6 +590,8 @@ usage.
   in `ags-seen.json` of `AGS_STAGED_STATE_DIR` (read from there, else
   from `AGS_JOB_STATE_DIR`), so they count as seen only once the run
   went through: a run that fails or errs hands them over again.
+  Everything after `--` is a key, even one that starts with a dash:
+  pass keys as arguments after it (`ags seen -- "$id"`).
   `--ttl` lets a key come back once that long has passed since it was
   first seen; without it a key is remembered for good. A key already
   seen keeps its first date. Refused (exit 2) outside a run, where

@@ -235,6 +235,9 @@ func (w *World) run(input string, tty bool, args []string) Result {
 	res := Result{Exit: app.Run(args)}
 	res.Stdout, res.Stderr = stdout.String(), stderr.String()
 	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
 		if arg == "--json" {
 			if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
 				w.T.Fatalf("ags %v: invalid JSON %q: %v", args, stdout.String(), err)
