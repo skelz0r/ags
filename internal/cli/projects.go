@@ -30,6 +30,16 @@ type projectView struct {
 	Jobs     []JobView     `json:"jobs"`
 	Errors   config.Issues `json:"errors,omitempty"`
 	Warnings config.Issues `json:"warnings,omitempty"`
+
+	LocalPreprompt string `json:"local_preprompt,omitempty"`
+}
+
+func LocalPrepromptNote(preprompt string) string {
+	if preprompt == "" {
+		return ""
+	}
+	text := strings.ReplaceAll(strings.TrimRight(preprompt, "\n"), "\n", "\n  ")
+	return config.LocalFileName + " adds this preprompt to every prompt, outside the approval:\n  " + text + "\n"
 }
 
 func (a *App) add(args []string) (result, error) {
@@ -258,6 +268,11 @@ func (a *App) projects(args []string) (result, error) {
 		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n", v.Name, len(v.Jobs), paths.Abbreviate(v.Path, a.Getenv("HOME")), status)
 	}
 	w.Flush()
+	for _, v := range views {
+		if v.LocalPreprompt != "" {
+			fmt.Fprintf(&b, "%s: %s", v.Name, LocalPrepromptNote(v.LocalPreprompt))
+		}
+	}
 	return result{data: views, text: b.String()}, nil
 }
 
@@ -289,6 +304,7 @@ func (a *App) loadAll(only string) ([]projectView, error) {
 			view.Errors = all
 		} else {
 			view.Warnings = p.Warnings
+			view.LocalPreprompt = diff.Visible(p.LocalPreprompt)
 			for _, j := range p.Jobs {
 				jv := jobView(j, st, a.Now(), 1, a.Getenv("HOME"))
 				if runs, _ := store.ListRuns(state.Filter{Project: j.Project, Job: j.Name, Limit: 1}); len(runs) > 0 {
@@ -310,6 +326,8 @@ type validation struct {
 	Errors   config.Issues `json:"errors"`
 	Warnings config.Issues `json:"warnings"`
 	Jobs     []JobView     `json:"jobs"`
+
+	LocalPreprompt string `json:"local_preprompt,omitempty"`
 }
 
 func (a *App) validate(args []string) (result, error) {
@@ -343,6 +361,7 @@ func (a *App) validate(args []string) (result, error) {
 	}
 	if p != nil {
 		v.Warnings = append(v.Warnings, p.Warnings...)
+		v.LocalPreprompt = diff.Visible(p.LocalPreprompt)
 		for _, j := range p.Jobs {
 			v.Jobs = append(v.Jobs, jobView(j, st, a.Now(), 3, a.Getenv("HOME")))
 		}
@@ -355,6 +374,7 @@ func (a *App) validate(args []string) (result, error) {
 	for _, issue := range v.Warnings {
 		fmt.Fprintf(&b, "warning: %s\n", issue)
 	}
+	b.WriteString(LocalPrepromptNote(v.LocalPreprompt))
 	for _, j := range v.Jobs {
 		fmt.Fprintf(&b, "%s (%s, %s, command %s)%s\n", j.Name, j.Origin, j.Description, j.Command, flagsOf(j))
 		for _, t := range j.Next {

@@ -252,11 +252,18 @@ func (a *App) approve(args []string) (result, error) {
 		b.WriteString("\n")
 		summary.WriteString(reviewSummary(j, a.wrap(v.Diff+v.LocalText)))
 	}
+	localPreprompt := diff.Visible(t.project.LocalPreprompt)
+	shown := func(approved ...string) map[string]any {
+		return map[string]any{"approved": append([]string{}, approved...), "pending": views, "local_preprompt": localPreprompt}
+	}
+	if note := LocalPrepromptNote(localPreprompt); note != "" {
+		b.WriteString(a.wrap(note) + "\n")
+	}
 	if len(pending) == 0 {
-		return result{data: map[string]any{"approved": []string{}, "pending": views}, text: "nothing to approve"}, nil
+		return result{data: shown(), text: "nothing to approve"}, nil
 	}
 	if *reviewed == "" && a.dispatched() {
-		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
+		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: shown()}
 	}
 	if *reviewed != "" {
 		for _, f := range strings.Split(*reviewed, ",") {
@@ -269,12 +276,12 @@ func (a *App) approve(args []string) (result, error) {
 			current = append(current, v.Fingerprint)
 		}
 		if !sameFingerprints(current, strings.Split(*reviewed, ",")) {
-			return result{}, &Error{Code: CodeError, Message: "the jobs to approve changed since they were reviewed: review the diff again", exit: ExitError, data: map[string]any{"approved": []string{}, "pending": views}}
+			return result{}, &Error{Code: CodeError, Message: "the jobs to approve changed since they were reviewed: review the diff again", exit: ExitError, data: shown()}
 		}
 	}
 	if !*yes {
 		if a.json || !a.IsTTY {
-			return result{}, &Error{Code: CodeUsage, Message: fmt.Sprintf("%d job(s) to approve: review the diff and pass --yes", len(pending)), exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
+			return result{}, &Error{Code: CodeUsage, Message: fmt.Sprintf("%d job(s) to approve: review the diff and pass --yes", len(pending)), exit: ExitInvalid, data: shown()}
 		}
 		fmt.Fprint(a.Stdout, b.String()+summary.String())
 		if !a.confirm(fmt.Sprintf("Approve %d job(s)?", len(pending))) {
@@ -290,7 +297,7 @@ func (a *App) approve(args []string) (result, error) {
 		approved[i] = j.Key()
 	}
 	fmt.Fprintf(&b, "approved %s", strings.Join(approved, ", "))
-	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
+	return result{data: shown(approved...), text: b.String()}, nil
 }
 
 func reviewSummary(j *config.Job, shown string) string {

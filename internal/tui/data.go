@@ -103,15 +103,16 @@ type pendingApproval struct {
 	LocalText   string `json:"local_text"`
 }
 
-func (c client) pending(target string) ([]pendingApproval, error) {
+func (c client) pending(target string) ([]pendingApproval, string, error) {
 	var out struct {
-		Pending []pendingApproval `json:"pending"`
+		Pending        []pendingApproval `json:"pending"`
+		LocalPreprompt string            `json:"local_preprompt"`
 	}
 	data, err := c.call(&out, "approve", target)
 	if err != nil && (data == nil || len(out.Pending) == 0) {
-		return nil, err
+		return nil, "", err
 	}
-	return out.Pending, nil
+	return out.Pending, out.LocalPreprompt, nil
 }
 
 func (c client) daemonStatus() status {

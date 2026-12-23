@@ -505,6 +505,9 @@ machine without you seeing it.
   what replaces it is shown after the diff (`local_text` in `--json`).
   The inbox item names the replaced fields only: local content is not
   sent out. It still needs no approval.
+- The preprompt of the local file is outside the approval but goes into
+  every prompt: `ags approve`, its screen in the TUI, `ags validate` and
+  `ags projects` show it (`local_preprompt` with `--json`).
 - `ags add` shows the project's jobs and asks to approve them (`--approve`
   to skip the question). It refuses a project whose files are invalid.
 - A shared job written by `ags new` is approved at once: you wrote it.

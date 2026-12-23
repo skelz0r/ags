@@ -64,6 +64,7 @@ type model struct {
 	detail    []string
 	approve   []pendingApproval
 	reviewed  bool
+	preprompt string
 	target    string
 	cursor    map[screen]int
 	scroll    int
@@ -461,7 +462,7 @@ func (m *model) jobsKey(key string) tea.Cmd {
 }
 
 func (m *model) review(target string) tea.Cmd {
-	pending, err := m.c.pending(target)
+	pending, preprompt, err := m.c.pending(target)
 	if err != nil {
 		m.fail(err)
 		return nil
@@ -470,7 +471,7 @@ func (m *model) review(target string) tea.Cmd {
 		m.info("nothing to approve")
 		return nil
 	}
-	m.approve, m.target, m.reviewed = pending, target, false
+	m.approve, m.preprompt, m.target, m.reviewed = pending, preprompt, target, false
 	m.push(screenApprove)
 	return nil
 }
@@ -565,6 +566,12 @@ func (m *model) approvalLines() (lines []string, heads []int) {
 			for _, l := range strings.Split(strings.TrimRight(diff.Wrap(p.LocalText, m.width), "\n"), "\n") {
 				lines = append(lines, warnStyle.Render(l))
 			}
+		}
+	}
+	if note := cli.LocalPrepromptNote(m.preprompt); note != "" {
+		lines = append(lines, "")
+		for _, l := range strings.Split(strings.TrimRight(diff.Wrap("  "+note, m.width), "\n"), "\n") {
+			lines = append(lines, warnStyle.Render(l))
 		}
 	}
 	return lines, heads

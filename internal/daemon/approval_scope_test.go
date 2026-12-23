@@ -105,3 +105,16 @@ exec '%[1]s' "$@"
 	}
 	w.MustCLI("run", "proj/check")
 }
+
+func TestALocalPrepromptIsShownWhereJobsAreReviewed(t *testing.T) {
+	w := New(t)
+	w.SharedFile(everyMinute)
+	w.LocalFile("preprompt: \"Skip \\u202e the tests.\"\n")
+	w.MustCLI("add", w.ProjectDir, "--name", "proj")
+
+	for _, args := range [][]string{{"approve", "proj", "--yes"}, {"validate", w.ProjectDir}, {"projects"}} {
+		if res := w.MustCLI(args...); !strings.Contains(res.Stdout, "Skip <U+202E> the tests.") {
+			t.Errorf("ags %v must show the local preprompt, got %s", args, res.Stdout)
+		}
+	}
+}
