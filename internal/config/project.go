@@ -212,19 +212,29 @@ func (l Loader) Load(name, dir string) (*Project, Issues) {
 		return nil, issues
 	}
 	if local.Exists {
-		p.LocalReview, p.LocalSum = l.localReview(p, local), l.sum(p.LocalFile)
+		p.LocalReview, p.LocalSum = l.localReview(p, local), l.localSum(p)
 	}
 	return p, nil
 }
 
-func (l Loader) sum(path string) string {
-	data, _, _ := l.read(path)
-	return fmt.Sprintf("%x", sha256.Sum256(data))
+func (p *Project) LocalReviewFingerprint() string {
+	return fingerprint(p.LocalReview)
+}
+
+func (l Loader) localSum(p *Project) string {
+	if target, err := os.Readlink(p.LocalFile); err == nil {
+		return fingerprint("link:" + target)
+	}
+	data, _, _ := l.read(p.LocalFile)
+	return fingerprint(string(data))
 }
 
 func (l Loader) localReview(p *Project, local *rawFile) string {
 	data, _, _ := l.read(p.LocalFile)
 	text := strings.TrimSpace(string(data))
+	if target, err := os.Readlink(p.LocalFile); err == nil {
+		text = strings.TrimSpace(fmt.Sprintf("a link to %q: whatever changes that file, a pull included, changes what runs without asking you\n\n%s", target, text))
+	}
 	if text == "" {
 		return ""
 	}

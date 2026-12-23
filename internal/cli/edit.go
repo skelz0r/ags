@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -344,7 +343,7 @@ func (a *App) refusedLocal(spec string) (*config.Project, error) {
 }
 
 func (a *App) approveLocalFile(p *config.Project, yes bool, reviewed string) (result, error) {
-	view := approvalView{Job: p.Name + "/" + config.LocalFileName, First: true, Diff: diff.ApprovalLines("", p.LocalReview), Note: "git tracked this same content before, you may not have written it", Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(p.LocalReview)))}
+	view := approvalView{Job: p.Name + "/" + config.LocalFileName, First: true, Diff: diff.ApprovalLines("", p.LocalReview), Note: "git tracked this same content before, you may not have written it", Fingerprint: p.LocalReviewFingerprint()}
 	data := map[string]any{"approved": []string{}, "pending": []approvalView{view}}
 	refuse := func(code string, exit int, message string) (result, error) {
 		return result{}, &Error{Code: code, Message: message, exit: exit, data: data}

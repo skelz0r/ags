@@ -374,7 +374,8 @@ it, take it out of git (`git rm --cached`), ignore it, then `ags approve
   until `ags approve` or `ags add` has shown it. A content you changed
   since is yours. ags only knows what it saw: a file tracked and
   untracked again between two ticks, no command loading the project
-  meanwhile, is not remembered.
+  meanwhile, is not remembered. Of a link, the target's name is kept
+  instead of the content: a new content behind it stays refused.
 
 - git is asked (`git ls-files`) only when the local file exists inside a
   repository. The answer is kept until that file or the repository's
@@ -393,7 +394,11 @@ it, take it out of git (`git rm --cached`), ignore it, then `ags approve
 - Outside a repository, or without `git` on the machine, the local file
   is used as is. A repository without a `.git` in the project or a parent
   directory (a bare dotfiles repository with a separate work tree) is
-  not seen. When git fails for another reason, the file is refused.
+  not seen. When git fails for another reason, a `.git` that leads to no
+  repository included, the file is refused.
+- A project directory reached through a link git tracks is refused when
+  it holds a local file: a pull could lead that link elsewhere. Register
+  the project by its real path.
 - Asking git runs no program named by the repository's configuration: a
   project may be read before anything in it is trusted. Every call
   disables `core.fsmonitor`, ignores a bare repository found in a
@@ -402,6 +407,7 @@ it, take it out of git (`git rm --cached`), ignore it, then `ags approve
   list its files is therefore refused, until git has fetched them.
 - A local file you make a link to a versioned file is yours to choose, as
   is a `prompt_file` it names there: a pull changes what runs, unasked.
+  `ags add` and `ags approve` say that the file is a link, and to what.
 
 ## Prompt rendering
 
