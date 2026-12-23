@@ -455,7 +455,6 @@ const dispatchedHint = "Session lancée par une option de cet item : charge le s
 const (
 	approveOptionPrefix = "Approuver ce diff"
 	iterateOption       = "Itérer"
-	pinnedFingerprint   = 12
 	dispatchDirMax      = 180
 )
 
@@ -485,7 +484,7 @@ func dispatchActions(p *config.Project, actions []state.NavetteAction) (string, 
 }
 
 func pinned(j *config.Job) string {
-	return j.Fingerprint[:min(pinnedFingerprint, len(j.Fingerprint))]
+	return j.Fingerprint[:config.PinnedFingerprint]
 }
 
 func dispatchable(dir string) bool {

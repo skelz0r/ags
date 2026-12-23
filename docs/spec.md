@@ -627,7 +627,7 @@ usage.
   the diff of unapproved jobs and approve them. `--fingerprints` (given
   by the `pending` list of a previous call) refuses if the content
   changed since it was reviewed; the TUI always passes it. Each one may
-  be a prefix of at least 12 characters, as the inbox's approval
+  be a prefix of at least 32 characters, as the inbox's approval
   option shows it. Under `NAVETTE_DISPATCHED` (a session navette
   started for an inbox action) `--yes` without `--fingerprints` is
   refused: such a session approves only the version of its click.
@@ -1130,7 +1130,7 @@ last 24 h:
     so (with the reason, or the date of the reminder). A `silent_skip`
     whose precheck comes from the shared `.ags.yml` (not overridden in
     `.ags.local.yml`) and has a mechanical fix gets that fix as a
-    `diff` block and a first option « Approuver ce diff (<first 12
+    `diff` block and a first option « Approuver ce diff (<first 32
     characters of the fingerprint>) » (`fix`): `ags action` writes
     the fixed precheck to `.ags.yml`, approves the new version when
     the old one was approved (the user approved that very diff), holds
@@ -1194,7 +1194,7 @@ last 24 h:
     with `--target dispatch:<project directory>`, so a click or a free
     text starts a fresh agent session in the project (navette's
     dispatch deliverer), and two `--option`s: « Approuver ce diff
-    (<first 12 characters of the fingerprint>) », which approves that
+    (<first 32 characters of the fingerprint>) », which approves that
     version, and « Itérer », whose session changes the prompt, precheck,
     command or approved files from the free text, which brings the item
     back with the new diff. The description names no fingerprint. A

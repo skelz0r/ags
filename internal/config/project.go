@@ -18,6 +18,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const PinnedFingerprint = 32
+
 const (
 	SharedFileName = ".ags.yml"
 	LocalFileName  = ".ags.local.yml"

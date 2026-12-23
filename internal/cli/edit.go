@@ -177,6 +177,11 @@ func (a *App) approve(args []string) (result, error) {
 		return result{}, &Error{Code: CodeUsage, Message: "a session started from the inbox approves only the version it was shown: pass --fingerprints with the prefix of the option", exit: ExitInvalid, data: map[string]any{"approved": []string{}, "pending": views}}
 	}
 	if *reviewed != "" {
+		for _, f := range strings.Split(*reviewed, ",") {
+			if len(f) < config.PinnedFingerprint {
+				return result{}, usageError("--fingerprints: %q is too short, pass at least %d characters of each fingerprint", f, config.PinnedFingerprint)
+			}
+		}
 		var current []string
 		for _, v := range views {
 			current = append(current, v.Fingerprint)
@@ -206,10 +211,7 @@ func (a *App) approve(args []string) (result, error) {
 	return result{data: map[string]any{"approved": approved, "pending": views}, text: b.String()}, nil
 }
 
-const (
-	minFingerprintPrefix = 12
-	dispatchedSession    = "NAVETTE_DISPATCHED"
-)
+const dispatchedSession = "NAVETTE_DISPATCHED"
 
 func (a *App) dispatched() bool {
 	return a.Getenv(dispatchedSession) != ""
@@ -220,7 +222,7 @@ func sameFingerprints(current, reviewed []string) bool {
 		return false
 	}
 	for i, fingerprint := range current {
-		if len(reviewed[i]) < minFingerprintPrefix || !strings.HasPrefix(fingerprint, reviewed[i]) {
+		if !strings.HasPrefix(fingerprint, reviewed[i]) {
 			return false
 		}
 	}
