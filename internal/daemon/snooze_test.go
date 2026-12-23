@@ -130,3 +130,25 @@ func TestASnoozeOverOnceItsKeyCameBackNoLongerHoldsItAfterItsTTL(t *testing.T) {
 		t.Fatalf("expected the key back after its TTL, its snooze over since it came back, got %q", out)
 	}
 }
+
+func TestASnoozeOverOnceItsKeyCameBackStaysOverWhenTheKeyGoesQuietPastItsTTL(t *testing.T) {
+	w, run, handedOff := handedOffWatch(t)
+	w.Now = handedOff.Add(10 * time.Minute)
+	w.MustCLI("snooze", run.ID, "ISSUE-1", "--for", "7d", "--above", "1000")
+
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(time.Hour), "--ttl", "1d", "--counted", "ISSUE-1 1500"); out != "ISSUE-1 1500\n" {
+		t.Fatalf("expected the key back past its threshold, got %q", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(26*time.Hour), "--ttl", "1d", "--counted", "ISSUE-9 1"); out != "ISSUE-9 1\n" {
+		t.Fatalf("expected only the other key while ISSUE-1 is quiet, got %q", out)
+	}
+	if out := w.MustCLI("snoozes", "proj/watch").Stdout; strings.Contains(out, "ISSUE-1") {
+		t.Fatalf("expected the ended snooze still not listed, got:\n%s", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(27*time.Hour), "--ttl", "1d", "--counted", "ISSUE-1 120"); out != "ISSUE-1 120\n" {
+		t.Fatalf("expected the key handed over when it recurs, its snooze over since it came back, got %q", out)
+	}
+	if out := nextPrecheckThatGoesThrough(w, handedOff.Add(28*time.Hour), "--ttl", "1d", "--counted", "ISSUE-1 130"); out != "" {
+		t.Fatalf("expected the key handed over once within its new TTL, got %q", out)
+	}
+}

@@ -77,16 +77,22 @@ func (a *App) seen(args []string) (result, error) {
 		return result{}, failure(CodeError, "%v", err)
 	}
 
+	now := a.Now().UTC().Truncate(time.Second)
+	endedEarly := map[string]bool{}
 	for key, s := range snoozed.Keys {
 		if s.CameBack(key, file) {
+			endedEarly[key] = s.ActiveAt(now)
 			delete(snoozed.Keys, key)
 		}
 	}
 
-	now := a.Now().UTC().Truncate(time.Second)
+	expired := map[string]bool{}
 	for key, entry := range file.Keys {
 		if entry.Until != nil && !now.Before(*entry.Until) {
-			delete(file.Keys, key)
+			expired[key] = true
+			if !endedEarly[key] {
+				delete(file.Keys, key)
+			}
 		}
 	}
 	res := SeenResult{New: []string{}}
@@ -103,7 +109,7 @@ func (a *App) seen(args []string) (result, error) {
 		if isSnoozed && snooze.HoldsAt(now, count) {
 			continue
 		}
-		if entry, ok := file.Keys[key]; ok && !(isSnoozed && snooze.Covers(entry)) {
+		if entry, ok := file.Keys[key]; ok && !expired[key] && !(isSnoozed && snooze.Covers(entry)) {
 			continue
 		}
 		entry := seenKey{At: now}
@@ -115,6 +121,7 @@ func (a *App) seen(args []string) (result, error) {
 			entry.Until = &until
 		}
 		file.Keys[key] = entry
+		delete(expired, key)
 		res.New = append(res.New, line)
 	}
 	if err := writeSeen(stagedPath, file); err != nil {
