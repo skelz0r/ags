@@ -177,7 +177,7 @@ func (a *App) report(args []string) (result, error) {
 	switch {
 	case len(link) > refLimit:
 		return result{}, usageError("--ref is %d bytes, over %d: a commit, a pull request or a URL", len(link), refLimit)
-	case strings.ContainsAny(link, "\n\t") || diff.Visible(link) != link:
+	case strings.ContainsAny(link, "\n\t") || hidesSomething(link):
 		return result{}, usageError("--ref takes one line without control nor invisible characters: a commit, a pull request or a URL")
 	}
 	store, err := a.store()
@@ -366,13 +366,18 @@ func RunDetailText(v RunView, prompt, precheck, stdout, stderr string) string {
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "dir       %s\n", v.Dir)
+	fmt.Fprintf(&b, "dir       %s\n", underLabel(v.Dir))
 	for _, section := range []struct{ name, body string }{{"prompt", prompt}, {"precheck", precheck}, {"stdout", stdout}, {"stderr", stderr}} {
 		if section.body != "" {
 			fmt.Fprintf(&b, "\n--- %s\n%s", section.name, strings.TrimRight(section.body, "\n")+"\n")
 		}
 	}
 	return diff.VisibleText(b.String())
+}
+
+func hidesSomething(text string) bool {
+	text = strings.ReplaceAll(text, "<", "(")
+	return diff.Visible(text) != text
 }
 
 func underLabel(text string) string { return diff.Indent(text, "          ") }
