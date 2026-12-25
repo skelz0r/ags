@@ -53,6 +53,7 @@ type App struct {
 
 	Context      context.Context
 	PollInterval time.Duration
+	RunCache     *state.RunCache
 
 	json    bool
 	paths   paths.Paths
@@ -329,7 +330,12 @@ func (f *flags) width(arg string) int {
 }
 
 func (a *App) store() (*state.Store, error) {
-	return state.Open(a.paths)
+	store, err := state.Open(a.paths)
+	if err != nil {
+		return nil, err
+	}
+	store.Cache = a.RunCache
+	return store, nil
 }
 
 func (a *App) loadMachine() (*config.Machine, config.Issues) {
