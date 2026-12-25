@@ -382,20 +382,13 @@ func (f Filter) match(r *Run) bool {
 }
 
 func (s *Store) ListRuns(f Filter) ([]*Run, error) {
-	pattern := filepath.Join(s.Paths.RunsDir(), "*", "*", "*", "run.json")
-	if f.Project != "" {
-		pattern = filepath.Join(s.Paths.RunsDir(), f.Project, "*", "*", "run.json")
-		if f.Job != "" {
-			pattern = filepath.Join(s.Paths.RunsDir(), f.Project, f.Job, "*", "run.json")
-		}
-	}
-	files, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil, err
+	files, dirs := s.runFiles(f.Project, f.Job)
+	if f.Project == "" && f.Job == "" {
+		s.Cache.keepOnly(files, dirs)
 	}
 	var runs []*Run
 	for _, file := range files {
-		r, err := readRun(file)
+		r, err := s.readRun(file)
 		if err != nil {
 			continue
 		}
@@ -413,6 +406,30 @@ func (s *Store) ListRuns(f Filter) ([]*Run, error) {
 		runs = runs[:f.Limit]
 	}
 	return runs, nil
+}
+
+func (s *Store) runFiles(project, job string) (files, dirs []string) {
+	list := func(dir string) []string {
+		dirs = append(dirs, dir)
+		names, _ := s.Cache.list(dir)
+		return names
+	}
+	projects, jobs := []string{project}, []string{job}
+	if project == "" {
+		projects = list(s.Paths.RunsDir())
+	}
+	for _, p := range projects {
+		if project == "" || job == "" {
+			jobs = list(filepath.Join(s.Paths.RunsDir(), p))
+		}
+		for _, j := range jobs {
+			dir := filepath.Join(s.Paths.RunsDir(), p, j)
+			for _, id := range list(dir) {
+				files = append(files, filepath.Join(dir, id, "run.json"))
+			}
+		}
+	}
+	return files, dirs
 }
 
 func (s *Store) RecentRuns(project, job string, limit int) []*Run {
@@ -448,6 +465,15 @@ func (r *Run) Unreported(within time.Duration, now time.Time) bool {
 
 func readRun(file string) (*Run, error) {
 	data, err := os.ReadFile(file)
+	return parseRun(data, err)
+}
+
+func (s *Store) readRun(file string) (*Run, error) {
+	data, err := s.Cache.read(file)
+	return parseRun(data, err)
+}
+
+func parseRun(data []byte, err error) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}

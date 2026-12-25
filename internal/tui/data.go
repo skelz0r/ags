@@ -12,7 +12,8 @@ import (
 )
 
 type client struct {
-	base *cli.App
+	base  *cli.App
+	cache *state.RunCache
 }
 
 type callError struct {
@@ -30,6 +31,7 @@ func (c client) call(out any, args ...string) (json.RawMessage, error) {
 		Now:      c.base.Now,
 		Notifier: c.base.Notifier,
 		Exe:      c.base.Exe,
+		RunCache: c.cache,
 	}
 	app.Run(append(args, "--json"))
 	var env struct {

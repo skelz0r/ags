@@ -199,6 +199,7 @@ func (s *State) ForgetCursor(key string) {
 
 type Store struct {
 	Paths paths.Paths
+	Cache *RunCache
 }
 
 func Open(p paths.Paths) (*Store, error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/skelz0r/ags/internal/config"
 	"github.com/skelz0r/ags/internal/diff"
 	"github.com/skelz0r/ags/internal/paths"
+	"github.com/skelz0r/ags/internal/state"
 )
 
 type screen int
@@ -90,7 +91,7 @@ type doneMsg struct {
 }
 
 func Run(app *cli.App) error {
-	m := &model{c: client{base: app}, cursor: map[screen]int{}}
+	m := &model{c: client{base: app, cache: state.NewRunCache()}, cursor: map[screen]int{}}
 	m.reload()
 	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	return err
