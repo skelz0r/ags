@@ -127,6 +127,10 @@ func (v RunView) ReportLabel() string {
 	return r.ReportLabel()
 }
 
+func (v RunView) awaitsItsReport() bool {
+	return v.Status == state.StatusSucceeded && v.AwaitsReport && v.Report == nil
+}
+
 func (v RunView) Label() string {
 	switch {
 	case v.MissedCount > 0:

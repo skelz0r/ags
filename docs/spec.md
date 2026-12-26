@@ -801,7 +801,7 @@ on one line, and so does `ags seen`, whose keys a precheck reads back.
   a job whose fingerprint changed since the item was posted runs
   nothing, exits non-zero and says so. An action ags carries out
   itself (approve) prints its result; one that needs the session
-  (iterate) prints the brief the session follows. `--reason` (500
+  (iterate, diagnose, answer) prints the brief the session follows. `--reason` (500
   bytes at most) goes only with the label that mutes a health signal,
   and is stored with the mute. Every brief ends the same way: the
   session neither archives nor reposts the item, nor closes its tab,
@@ -1302,8 +1302,12 @@ last 24 h:
   - A `blocked` or `agent_failed` item, `waiting` and in French, gives
     the date of the report, the agent's summary and `ref`, says that
     prechecks with nothing to do change nothing and when it closes, and
-    points to `ags show`. Its signature is the run's, so a new report
-    posts at once.
+    points to `ags show`. When the project can be dispatched to, its
+    « À faire » names what the inbox offers (a free text that answers
+    the agent, « Relancer », « Diagnostiquer », below); otherwise it
+    gives the `ags run` to launch on the Mac and announces no button.
+    Its signature is the run's with the date of the report, so a new
+    report posts at once, on the same run too.
   - `waiting` when you have to act, and for any item that offers
     options: navette takes a click only on a `waiting` item and
     refuses options on any other status. `unread` (« À lire ») for
@@ -1423,7 +1427,7 @@ last 24 h:
   - Actions by local table: only a label goes through the navette
     server, never a command. When an item is posted with options, the
     daemon records in `state.json` (`navette.<key>.actions`) what each
-    label does (`approve`, `iterate`, `rerun`, `diagnose`, on a
+    label does (`approve`, `iterate`, `rerun`, `diagnose`, `answer`, on a
     circuit item `resume` or `raise`, on a health item `mute`,
     `snooze` and `fix` with the signal, and for `fix` the fixed
     precheck), with the job and its full
@@ -1453,8 +1457,26 @@ last 24 h:
     a job only in the shared `.ags.yml` or the files its `approve_files`
     lists, where its change comes back as an `unapproved` item, check a fix made outside the job with the
     rerun label, and ask the user what only they can do.
+  - `blocked` and `agent_failed` items offer the same two options, but
+    a free text there is an `answer`: the user's reply to the report of
+    the agent, whose session is gone or out of reach. Its brief has a
+    fresh session read the run (its prompt is the work, its report the
+    question), do what the text says and no more, then settle the
+    report, without which the item comes back: by default the session
+    finishes the work of that run, or drops it, and `ags report <run>`
+    on the same run replaces the agent's report and closes the item.
+    It starts the job over with `ags run` only when the answer asks for
+    it: the new prompt does not hold the answer, and a precheck that
+    keeps a state moved it on with that run, so it may find nothing or hand over
+    other work, whose report would close the item. A change to
+    the job follows the rules of a diagnosis, and a choice left open is
+    asked with `navette ask`. « Relancer » on such an item, when it handed the work off, leaves
+    the item alone for an hour, since the old report stands until the
+    new agent reports: that report then closes the item or posts it
+    again at once. A rerun that handed nothing off (a precheck with
+    nothing to do, a failure) brings the buttons back at the next tick.
   - navette withdraws an item's buttons on a click. An action that
-    only prints a brief (iterate, diagnose) marks the record so that
+    only prints a brief (iterate, diagnose, answer) marks the record so that
     the item is reposted an hour later if nothing else changed it
     meanwhile: a session that changed nothing leaves the buttons back
     on the item, one that changed the job brings it back at once. The table lives with the item's record: replaced at each
@@ -1511,7 +1533,8 @@ last 24 h:
     an action on an `ags:` key; a session that skips it and runs
     `ags approve` records no pane, so its tab stays open.
   - Never `--notify`, and `--option` only on `unapproved`,
-    `precheck_error`, `failed` and job health items, whose clicks go to a
+    `precheck_error`, `failed`, `blocked`, `agent_failed` and job health
+    items, whose clicks go to a
     dispatched session rather than a pane: the daemon has none; `CLAUDE_CODE_BRIDGE_SESSION_ID` and
     `HERDR_PANE_ID` are removed from its environment. `navette` runs
     from the project directory, so the item gets the project's tag.
@@ -1643,8 +1666,11 @@ What the tool guarantees, and nothing more:
   only;
 - a click in the inbox runs only what the daemon recorded on this Mac
   for that label (`ags action`): a label the daemon did not post runs
-  nothing, and a free text only steers a session that edits the
-  shared job, whose new version waits for your approval. That does not
+  nothing. A free text is never run by ags: it steers a session that
+  diagnoses or edits the shared job, whose new version waits for your
+  approval, or, on a report of an agent that is blocked or failed, one
+  that does in the project what the text says, without another
+  approval, as if you had answered that agent. That does not
   authenticate the click: a compromised navette server can send any
   label the daemon currently offers, such as the approval of the
   latest version, which you may not have read. It cannot make ags run
