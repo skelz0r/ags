@@ -366,7 +366,7 @@ func (d *Daemon) jobCondition(st *state.State, p *config.Project, j *config.Job,
 		}
 		if reportKinds[kind] {
 			if pb, found := byKind[kind]; found {
-				return reportCondition(p, item, pb), true
+				return reportCondition(p, j, item, pb), true
 			}
 			continue
 		}
@@ -431,7 +431,7 @@ func (d *Daemon) reportProblems(st *state.State, p *config.Project, j *config.Jo
 	return found
 }
 
-func reportCondition(p *config.Project, item notify.NavetteItem, pb problem.Problem) navetteCondition {
+func reportCondition(p *config.Project, j *config.Job, item notify.NavetteItem, pb problem.Problem) navetteCondition {
 	r := pb.Latest()
 	key := strings.Replace(strings.TrimPrefix(item.Key, "ags:"), ":", "/", 1)
 	at := pb.Last.In(p.Location).Format(timeLayout)
@@ -449,9 +449,24 @@ func reportCondition(p *config.Project, item notify.NavetteItem, pb problem.Prob
 	if r.Report.Ref != "" {
 		fmt.Fprintf(&b, "\n\nLien : %s", linkable(r.Report.Ref))
 	}
-	fmt.Fprintf(&b, "\n\nLes prechecks sans rien à faire ne changent rien : cet item reste ouvert tant qu'`ags attention` le liste, jusqu'au prochain run dont l'agent rapporte autre chose, ou 7 jours après ce rapport.\n\nDétails : `ags show %s`.", r.ID)
+	var actions []state.NavetteAction
+	item.Target, item.Options, actions = repairActions(p, j, r, state.ActionAnswer)
+	fmt.Fprintf(&b, "\n\n**À faire** : %s", reportTodo(key, item.Target, pb.Kind))
+	fmt.Fprintf(&b, "\n\nLes prechecks sans rien à faire ne changent rien : cet item reste ouvert tant qu'`ags attention` le liste, jusqu'à un nouveau rapport qui n'attend rien, sur ce run ou un plus récent, ou 7 jours après celui-ci.\n\nDétails : `ags show %s`.", r.ID)
 	item.Status, item.Description = navetteWaiting, b.String()
-	return navetteCondition{event: pb.Kind, item: item, sig: pb.Kind + ":" + r.ID, since: pb.Since}
+	return navetteCondition{event: pb.Kind, item: item, sig: fmt.Sprintf("%s:%s:%d", pb.Kind, r.ID, pb.Last.Unix()), since: pb.Since, actions: actions}
+}
+
+func reportTodo(key, target, kind string) string {
+	todo, answer := "lève ce qui le bloque", "réponds à l'agent en texte libre"
+	if kind == problem.AgentFailed {
+		todo, answer = "corrige ce qui l'a fait échouer", "dis en texte libre comment continuer"
+	}
+	if target == "" {
+		return fmt.Sprintf("%s, puis relance avec `ags run %s`.", todo, key)
+	}
+	return fmt.Sprintf("%s : une session neuve lit ce rapport et suit ta réponse. Ou %s toi-même, puis « %s » (`ags run %s`) : le job repart de son precheck, qui peut ne plus retrouver ce travail ; s'il ne trouve rien, cet item revient tel quel. « %s » lance une session qui cherche la cause et la corrige, un changement du job repassant par son approbation.",
+		answer, todo, rerunOption, key, diagnoseOption)
 }
 
 const dispatchedHint = "Session lancée par une option de cet item : charge le skill `ags-config` et passe l'action à `ags action`, sans rien lancer d'autre ; n'archive pas l'item et ne ferme pas le tab, ags s'en charge."
@@ -575,11 +590,11 @@ func seriesCondition(p *config.Project, j *config.Job, item notify.NavetteItem, 
 			count, at(since), at(pb.Last))
 	case problem.Failed:
 		item.Title, item.Status = key+" en échec", navetteWaiting
-		item.Target, item.Options, actions = repairActions(p, j, last)
+		item.Target, item.Options, actions = repairActions(p, j, last, state.ActionDiagnose)
 		item.Description = failedDescription(key, last, at(since), pb.Count, truncated, repairHelp(item.Target, "ce qui bloque"))
 	default:
 		item.Title, item.Status = key+": precheck fails", navetteWaiting
-		item.Target, item.Options, actions = repairActions(p, j, last)
+		item.Target, item.Options, actions = repairActions(p, j, last, state.ActionDiagnose)
 		item.Description = precheckDescription(key, j, last, at(since), pb.Count, truncated, repairHelp(item.Target, "le precheck"))
 	}
 	return navetteCondition{event: pb.Kind, item: item, sig: sig, since: since, actions: actions, notice: pb.Kind == problem.Missed}
@@ -593,12 +608,12 @@ const (
 	configErrorShown = 500
 )
 
-func repairActions(p *config.Project, j *config.Job, last *state.Run) (string, []string, []state.NavetteAction) {
+func repairActions(p *config.Project, j *config.Job, last *state.Run, freeText string) (string, []string, []state.NavetteAction) {
 	action := func(label, kind string) state.NavetteAction {
 		return state.NavetteAction{Label: label, Kind: kind, Job: j.Key(), Fingerprint: j.Fingerprint, Run: last.ID}
 	}
 	return dispatchActions(p, []state.NavetteAction{
-		action(rerunOption, state.ActionRerun), action(diagnoseOption, state.ActionDiagnose), action("", state.ActionDiagnose),
+		action(rerunOption, state.ActionRerun), action(diagnoseOption, state.ActionDiagnose), action("", freeText),
 	})
 }
 
@@ -832,7 +847,7 @@ func (d *Daemon) resolution(st *state.State, key string, prev state.NavetteItem,
 		}
 		return "Approved."
 	case problem.Blocked, problem.AgentFailed:
-		return "Plus rien n'attend sur le rapport de l'agent : un run plus récent a rapporté, ou le rapport date de plus de 7 jours."
+		return "Plus rien n'attend sur le rapport de l'agent : il a été remplacé, un run plus récent a rapporté, ou il date de plus de 7 jours."
 	case eventNoReport:
 		return "No longer awaiting a report."
 	case state.StatusPrecheckError:

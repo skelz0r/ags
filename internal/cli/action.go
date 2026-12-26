@@ -102,6 +102,10 @@ func (a *App) action(args []string) (result, error) {
 		view.Brief = diagnoseBrief(key, act, *label, item) + "\n" + leave
 		repostAfter(store, key, a.Now())
 		return result{data: view, text: view.Brief}, nil
+	case state.ActionAnswer:
+		view.Brief = answerBrief(key, act) + "\n" + leave
+		repostAfter(store, key, a.Now())
+		return result{data: view, text: view.Brief}, nil
 	case state.ActionResume, state.ActionRaise:
 		closed, err := closeCircuits(store, []*config.Job{t.job}, a.Now(), act.Kind == state.ActionRaise)
 		if err != nil {
@@ -140,7 +144,11 @@ func (a *App) action(args []string) (result, error) {
 		return result{data: view, text: brief}, nil
 	case state.ActionRerun:
 		res, err := a.runJob([]string{act.Job})
-		repostAfter(store, key, time.Time{})
+		posted := time.Time{}
+		if run, ran := res.data.(RunView); ran && item.Offers(state.ActionAnswer) && run.awaitsItsReport() {
+			posted = a.Now()
+		}
+		repostAfter(store, key, posted)
 		fmt.Fprintln(a.Stderr, leave)
 		return res, err
 	}
@@ -243,14 +251,28 @@ func diagnoseBrief(key string, act state.NavetteAction, label string, item state
 			check = fmt.Sprintf("ags action %s --label %q", key, other.Label)
 		}
 	}
+	symptom := "stopped working"
+	if item.Offers(state.ActionAnswer) {
+		symptom = "ran but its agent reported that it could not finish"
+	}
 	asked := "the free text of the action says what to look at first"
 	if label != "" {
 		asked = "no text came with the option: diagnose from the run"
 	}
-	return fmt.Sprintf(`Diagnose why %[1]s stopped working, %[3]s: load the ags-doctor skill and start from its run, ags show %[2]s.
+	return fmt.Sprintf(`Diagnose why %[1]s %[7]s, %[3]s: load the ags-doctor skill and start from its run, ags show %[2]s.
 A fix in the job (its precheck, prompt or command, or a file of its approve_files) goes in the shared .ags.yml or that file only, never .ags.local.yml, and is never approved here: the daemon posts it on this item for the user to approve.
 A fix outside the job (an access, a network, another script of the project): once done, run %[5]s to check it, the daemon updates the item with the result.
-Nothing to fix from here (a credential only the user has): say what they must do with navette ask --key %[4]s.%[6]s`, act.Job, act.Run, asked, key, check, muteHint(key, label, item))
+Nothing to fix from here (a credential only the user has): say what they must do with navette ask --key %[4]s.%[6]s`, act.Job, act.Run, asked, key, check, muteHint(key, label, item), symptom)
+}
+
+func answerBrief(key string, act state.NavetteAction) string {
+	return fmt.Sprintf(`Carry on the work of %[1]s: its agent reported that it could not finish, and the free text of the action is the user's answer to that report.
+Read the run first, ags show %[2]s: its prompt is the work asked, its report says what the agent waits for or failed on. Both give the context, the free text is the order: do what it says, not more.
+Then settle the report, or the item comes back:
+- by default, finish the work of that run here, as its prompt asks, or drop it if the answer says so: ags report %[2]s --status done (or nothing, or failed) --summary '<what was done or decided>' [--ref <commit, pull request or URL>] replaces the report of the agent. Never done for work left undone.
+- only when the answer asks for a new run: ags run %[1]s starts the job over, without this answer in its prompt. Its precheck may not hand over again what that run already received (when it keeps a state): the new run can then skip, or take other work and close this item. A run that is skipped or refused did nothing: say why, do not work around it.
+- the answer changes the job (its precheck, prompt or command, or a file of its approve_files): in the shared .ags.yml or that file only, never .ags.local.yml, and never approved here: the daemon asks the user to approve it.
+The answer leaves a choice open, or does not fit the report: ask with navette ask --key %[3]s before acting.`, act.Job, act.Run, key)
 }
 
 func muteHint(key, label string, item state.NavetteItem) string {

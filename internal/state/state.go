@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 
@@ -60,6 +61,7 @@ const (
 	ActionIterate  = "iterate"
 	ActionRerun    = "rerun"
 	ActionDiagnose = "diagnose"
+	ActionAnswer   = "answer"
 	ActionResume   = "resume"
 	ActionRaise    = "raise"
 	ActionMute     = "mute"
@@ -117,6 +119,10 @@ func (n NavetteItem) Action(label string) (NavetteAction, bool) {
 		}
 	}
 	return NavetteAction{}, false
+}
+
+func (n NavetteItem) Offers(kind string) bool {
+	return slices.ContainsFunc(n.Actions, func(a NavetteAction) bool { return a.Kind == kind })
 }
 
 type Outage struct {
